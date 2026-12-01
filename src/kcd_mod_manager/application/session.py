@@ -6,8 +6,10 @@ asks the user for input before calling in (confirmation, names, ...).
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
+import zipfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -255,7 +257,14 @@ class ManagerSession:
     def profile(self, name: str) -> ModProfile | None:
         return next((p for p in self.profiles if p.profile_name == name), None)
 
-    def apply_profile(self, name: str) -> None:
+    def apply_profile(self, name: str, *, write_game_order: bool = True) -> None:
+        """Bind ``name`` as the active profile.
+
+        When ``write_game_order`` is True (user switch / explicit apply), the profile's
+        enable/order state is projected onto the mods and written to the game order file.
+        When False (startup), keep the mods already loaded from the game order file and
+        sync the profile files to match — never silently overwrite ``mod_order.txt``.
+        """
         if self.game is None:
             raise SessionError("No game selected.")
         if self.order_dirty and self.selected_profile is not None and self.selected_profile != name:
@@ -264,14 +273,21 @@ class ManagerSession:
         profile = self.profile_store.load(self.game, name)
         if profile is None:
             raise SessionError(f"Profile '{name}' not found")
-        entries = self.profile_store.read_order(self.game, name)
-        if entries:
-            self.mods = apply_order_entries(self.mods, entries)
-        self.mods = prof.apply_profile(self.mods, profile)
         preserve = self._preserve_game_order_on_next_apply
         self._preserve_game_order_on_next_apply = False
-        if not preserve:
+        if write_game_order and not preserve:
+            entries = self.profile_store.read_order(self.game, name)
+            if entries:
+                self.mods = apply_order_entries(self.mods, entries)
+            self.mods = prof.apply_profile(self.mods, profile)
             self.order_files.write(self.mods_dir, self.mods, self.settings.mod_order_enabled)
+        else:
+            # Game file (or first-run preserve) wins: refresh profile snapshot from current mods.
+            renumber(self.mods)
+            synced = prof.snapshot(name, self.mods, profile)
+            self.profile_store.save(self.game, synced)
+            self.profile_store.write_order(self.game, name, self.mods)
+            self.profiles = self.profile_store.list(self.game)
         self.order_dirty = False
         self._order_snapshot = None
         self.selected_profile = name
@@ -334,6 +350,37 @@ class ManagerSession:
         self.profile_store.save(self.game, profile)
         self.profile_store.write_order(self.game, self.selected_profile, self.mods)
         self.order_files.write(self.mods_dir, self.mods, self.settings.mod_order_enabled)
+
+    def game_order_file_exists(self) -> bool:
+        if self.install is None:
+            return False
+        return self.order_files.active_file(self.mods_dir, self.settings.mod_order_enabled).is_file()
+
+    def sync_profile_from_game_order(self) -> None:
+        """Rebuild the active profile from the current game order / mod enable state."""
+        if self.selected_profile is None:
+            raise SessionError("No profile selected.")
+        entries = self.order_files.read(self.mods_dir, self.settings.mod_order_enabled)
+        if entries:
+            self.mods = apply_order_entries(self.mods, entries)
+        self.apply_profile(self.selected_profile, write_game_order=False)
+
+    def export_profile(self, dest: Path) -> Path:
+        if self.game is None or self.selected_profile is None:
+            raise SessionError("No profile selected.")
+        return self.profile_store.export_zip(self.game, self.selected_profile, dest)
+
+    def import_profile(self, archive: Path, name: str | None = None) -> ModProfile:
+        if self.game is None:
+            raise SessionError("No game selected.")
+        try:
+            profile = self.profile_store.import_zip(self.game, archive, name)
+        except FileExistsError as exc:
+            raise SessionError(str(exc)) from exc
+        except (OSError, ValueError, zipfile.BadZipFile, json.JSONDecodeError) as exc:
+            raise SessionError(f"Could not import profile: {exc}") from exc
+        self.profiles = self.profile_store.list(self.game)
+        return profile
 
     def save_mod_order(self) -> None:
         """Persist the current order: active profile (if any) plus the game's order file."""

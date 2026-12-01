@@ -9,6 +9,28 @@ headings, links or formatting, matching the existing changelog on the mod pages.
 
 ## [Unreleased]
 
+## [5.6.0]
+
+- First-run setup wizard with recommended presets; after updates only new settings are prompted
+- Appearance: list density, font scale, accent color, and toggles for version/category/workshop/note columns
+- Custom launch presets, configurable Apply/Revert/Settings hotkeys, and coloured profile badges
+- Startup options: auto conflict scan, start in tray, tip of the day; open order safety-backup folder
+- Quiet mode skips non-critical confirmation dialogs (deletes / stop game / destructive order changes still ask)
+- What's new dialog after app updates
+- Clearer mod updates: sidebar badge, auto switch to Updates filter, Update now in menu/details, version arrows
+- Faster conflict checks: deferred auto-scan, on-disk pak entry cache, parallel scanning
+- Conflicts button always opens a scan (no longer blocked when results are empty)
+- Mod context menu grouped into Edit/Organize/Conflicts/Nexus/Order/File with search, pins and recent actions
+- Mod details side panel, multi-select bulk bar, configurable double-click and row buttons
+- Profile templates, conflict-losers quick filter, and list keyboard shortcuts (N/C/F/I/Del)
+- Startup no longer overwrites Mods/mod_order.txt from a stale profile; the game order file wins and the profile is synced to it
+- Apply order button matches the height of the other action-row buttons
+- Profile switch asks whether to apply the profile or keep the game order when they differ
+- Creating mod_order.txt asks for confirmation when the file is missing
+- Sync / export / import profile (zip) actions in the sidebar
+- Load-order matching also accepts Steam workshop ids
+- Status hint when mod_order.txt changes externally; disable conflict losers from the mod context menu
+
 ## [5.5.1]
 
 - Detect KCD2 game version from system.cfg (wh_sys_version, e.g. 1.5.6); fall back to whdlversions.json / PE metadata

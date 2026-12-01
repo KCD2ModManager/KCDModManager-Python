@@ -20,6 +20,7 @@ class SortMode(StrEnum):
 class QuickFilter(StrEnum):
     ALL = "all"
     CONFLICTS = "conflicts"
+    CONFLICT_LOSERS = "conflict_losers"
     UPDATES = "updates"
 
 
@@ -45,7 +46,9 @@ def matches(
                 return False
         elif (mod.category_id or "").casefold() != category_filter.casefold():
             return False
-    if quick_filter is QuickFilter.CONFLICTS and mod.id not in (conflict_ids or ()):
+    if quick_filter in (QuickFilter.CONFLICTS, QuickFilter.CONFLICT_LOSERS) and mod.id not in (
+        conflict_ids or ()
+    ):
         return False
     if quick_filter is QuickFilter.UPDATES and not mod.has_update:
         return False

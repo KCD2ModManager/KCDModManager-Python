@@ -39,6 +39,28 @@ def test_first_start_creates_default_profile_from_current_state(loaded: ManagerS
     assert loaded.settings.last_used_profile(GameType.KCD2) == "Default"
 
 
+def test_startup_profile_bind_preserves_game_order(session: ManagerSession) -> None:
+    """Startup must not let a stale profile overwrite Mods/mod_order.txt."""
+    for mod_id in ("alpha", "beta", "gamma"):
+        make_mod(session.mods_dir, mod_id)
+    (session.mods_dir / "mod_order.txt").write_text("alpha\nbeta\ngamma\n", encoding="utf-8")
+    session.reload()
+    session.load_profiles()
+    # Stale profile on disk: only alpha active (simulates the 5.5.x overwrite bug).
+    stale = session.profile_store.load(GameType.KCD2, "Default")
+    assert stale is not None
+    stale.active_mods = ["alpha"]
+    session.profile_store.save(GameType.KCD2, stale)
+
+    session.apply_profile("Default", write_game_order=False)
+
+    assert order_lines(session) == ["alpha", "beta", "gamma"]
+    assert [m.is_enabled for m in session.mods] == [True, True, True]
+    synced = session.profile_store.load(GameType.KCD2, "Default")
+    assert synced is not None
+    assert set(synced.active_mods) == {"alpha", "beta", "gamma"}
+
+
 def test_toggle_and_reorder_persist_to_profile_and_game(loaded: ManagerSession) -> None:
     gamma = loaded.mods[2]
     loaded.set_enabled(gamma, True)
@@ -222,3 +244,28 @@ def test_manual_install_selection(session: ManagerSession, game_root: Path) -> N
     assert session.settings.game_path_kcd2 == str(game_root)
     with pytest.raises(SessionError):
         session.set_manual_install(GameType.KCD2, game_root / "version.txt")
+
+
+def test_sync_profile_from_game_order(loaded: ManagerSession) -> None:
+    (loaded.mods_dir / "mod_order.txt").write_text("# alpha\nbeta\ngamma\n", encoding="utf-8")
+    loaded.sync_profile_from_game_order()
+    assert [m.is_enabled for m in loaded.mods] == [False, True, True]
+    profile = loaded.profile_store.load(GameType.KCD2, "Default")
+    assert profile is not None
+    assert set(profile.active_mods) == {"beta", "gamma"}
+
+
+def test_apply_backs_up_order_file(loaded: ManagerSession) -> None:
+    loaded.settings.backup_order_on_apply = True
+    loaded.set_enabled(loaded.mods[2], True)
+    assert loaded.order_dirty
+    loaded.apply_pending_order()
+    assert list(loaded.order_files._safety_dir.glob("mod_order_*.txt"))
+
+
+def test_export_import_profile_zip(loaded: ManagerSession, tmp_path: Path) -> None:
+    archive = loaded.export_profile(tmp_path / "Default.zip")
+    assert archive.is_file()
+    imported = loaded.import_profile(archive, "FromZip")
+    assert imported.profile_name == "FromZip"
+    assert any(p.profile_name == "FromZip" for p in loaded.profiles)

@@ -26,7 +26,16 @@ from PySide6.QtWidgets import (
 )
 
 from kcd_mod_manager import __version__
-from kcd_mod_manager.application.settings import SUPPORTED_LANGUAGES, AppSettings
+from kcd_mod_manager.application.settings import (
+    CONFLICT_FILTER_MODES,
+    DOUBLE_CLICK_ACTIONS,
+    FONT_SCALES,
+    SUPPORTED_LANGUAGES,
+    UI_DENSITIES,
+    AppSettings,
+    default_launch_presets,
+)
+from kcd_mod_manager.application.setup_guide import recommended_accent_swatches
 from kcd_mod_manager.domain.models import GameInstall, GameType, Mod
 from kcd_mod_manager.i18n import LANGUAGE_NAMES, tr
 from kcd_mod_manager.ui import dialogs, icons
@@ -49,6 +58,9 @@ class SettingsHooks:
     language_changed: Callable[[str], None]
     view_changed: Callable[[], None]
     open_backups: Callable[[], None] | None = None
+    open_safety: Callable[[], None] | None = None
+    hotkeys_changed: Callable[[], None] | None = None
+    presets_changed: Callable[[], None] | None = None
 
 
 class SettingRow(Card):
@@ -92,6 +104,7 @@ class SettingRow(Card):
 class SettingsDialog(QDialog):
     PAGES = (
         ("general", "settings", "SettingsPageGeneral"),
+        ("appearance", "dark_theme", "SettingsPageAppearance"),
         ("mods", "apps_list", "SettingsPageMods"),
         ("conflicts", "warning", "SettingsPageConflicts"),
         ("game", "games", "SettingsPageGame"),
@@ -154,6 +167,7 @@ class SettingsDialog(QDialog):
 
         builders = {
             "general": self._general_page,
+            "appearance": self._appearance_page,
             "mods": self._mods_page,
             "conflicts": self._conflicts_page,
             "game": self._game_page,
@@ -220,13 +234,16 @@ class SettingsDialog(QDialog):
 
     # ------------------------------------------------------------------ pages
     def _general_page(self, layout: QVBoxLayout) -> None:
-        self._section(layout, tr("SettingsSectionAppearance"))
-        self._toggle_row(
-            layout, "is_dark_mode", tr("SettingsDarkModeTitle"), tr("SettingsDarkModeDesc"), "dark_theme"
-        )
         self._section(layout, tr("SettingsSectionBehavior"))
         self._toggle_row(
             layout, "ask_on_delete", tr("SettingsAskDeleteTitle"), tr("SettingsAskDeleteDesc"), "delete"
+        )
+        self._toggle_row(
+            layout,
+            "quiet_mode",
+            tr("SettingsQuietModeTitle"),
+            tr("SettingsQuietModeDesc"),
+            "dismiss",
         )
         self._toggle_row(
             layout,
@@ -238,19 +255,142 @@ class SettingsDialog(QDialog):
         self._toggle_row(
             layout, "is_dev_mode", tr("SettingsDevModeTitle"), tr("SettingsDevModeDesc"), "wrench"
         )
+        self._toggle_row(
+            layout,
+            "auto_scan_conflicts",
+            tr("SettingsAutoScanTitle"),
+            tr("SettingsAutoScanDesc"),
+            "warning",
+        )
+        self._toggle_row(
+            layout,
+            "start_in_tray",
+            tr("SettingsStartInTrayTitle"),
+            tr("SettingsStartInTrayDesc"),
+            "apps_list",
+        )
+        self._toggle_row(
+            layout,
+            "tip_of_day_enabled",
+            tr("SettingsTipOfDayTitle"),
+            tr("SettingsTipOfDayDesc"),
+            "info",
+        )
+        self._section(layout, tr("SettingsSectionHotkeys"))
+        self.hotkey_apply = QLineEdit(self.settings.hotkey_apply)
+        self.hotkey_apply.editingFinished.connect(self._hotkeys_changed)
+        layout.addWidget(SettingRow(tr("SettingsHotkeyApply"), "", self.hotkey_apply, "checkmark"))
+        self.hotkey_revert = QLineEdit(self.settings.hotkey_revert)
+        self.hotkey_revert.editingFinished.connect(self._hotkeys_changed)
+        layout.addWidget(SettingRow(tr("SettingsHotkeyRevert"), "", self.hotkey_revert, "history"))
+        self.hotkey_settings = QLineEdit(self.settings.hotkey_settings)
+        self.hotkey_settings.editingFinished.connect(self._hotkeys_changed)
+        layout.addWidget(SettingRow(tr("SettingsHotkeySettings"), "", self.hotkey_settings, "settings"))
         self._section(layout, tr("SettingsSectionAbout"))
         layout.addWidget(
             SettingRow(tr("SettingsVersionTitle"), f"KCD Mod Manager {__version__}", None, "info")
         )
 
-    def _mods_page(self, layout: QVBoxLayout) -> None:
+    def _appearance_page(self, layout: QVBoxLayout) -> None:
+        self._toggle_row(
+            layout, "is_dark_mode", tr("SettingsDarkModeTitle"), tr("SettingsDarkModeDesc"), "dark_theme"
+        )
+        self.density = QComboBox()
+        self.density.setMinimumSize(150, 28)
+        for key in UI_DENSITIES:
+            self.density.addItem(tr(f"Density{key.capitalize()}"), key)
+        self.density.setCurrentIndex(max(0, self.density.findData(self.settings.ui_density)))
+        self.density.currentIndexChanged.connect(self._density_changed)
+        layout.addWidget(
+            SettingRow(tr("SettingsDensityTitle"), tr("SettingsDensityDesc"), self.density, "apps_list")
+        )
+        self.font_scale = QComboBox()
+        self.font_scale.setMinimumSize(120, 28)
+        for scale in FONT_SCALES:
+            self.font_scale.addItem(f"{int(scale * 100)}%", scale)
+        self.font_scale.setCurrentIndex(max(0, self.font_scale.findData(self.settings.font_scale)))
+        self.font_scale.currentIndexChanged.connect(self._font_scale_changed)
+        layout.addWidget(
+            SettingRow(tr("SettingsFontScaleTitle"), tr("SettingsFontScaleDesc"), self.font_scale, "edit")
+        )
+        self.accent = QComboBox()
+        self.accent.addItem(tr("SetupAccentDefault"), "")
+        for color in recommended_accent_swatches():
+            self.accent.addItem(color, color)
+        current = self.settings.accent_color or ""
+        idx = self.accent.findData(current)
+        self.accent.setCurrentIndex(max(0, idx))
+        self.accent.currentIndexChanged.connect(self._accent_changed)
+        layout.addWidget(
+            SettingRow(tr("SettingsAccentTitle"), tr("SettingsAccentDesc"), self.accent, "star_filled")
+        )
+        self._section(layout, tr("SettingsSectionColumns"))
         self._toggle_row(
             layout,
-            "compact_mod_list",
-            tr("SettingsCompactListTitle"),
-            tr("SettingsCompactListDesc"),
-            "apps_list",
+            "show_column_version",
+            tr("SettingsColumnVersion"),
+            tr("SettingsColumnVersionDesc"),
+            "info",
         )
+        self._toggle_row(
+            layout,
+            "show_column_category",
+            tr("SettingsColumnCategory"),
+            tr("SettingsColumnCategoryDesc"),
+            "tag",
+        )
+        self._toggle_row(
+            layout,
+            "show_column_workshop",
+            tr("SettingsColumnWorkshop"),
+            tr("SettingsColumnWorkshopDesc"),
+            "games",
+        )
+        self._toggle_row(
+            layout, "show_column_note", tr("SettingsColumnNote"), tr("SettingsColumnNoteDesc"), "edit"
+        )
+        self._section(layout, tr("SettingsSectionRowActions"))
+        self.double_click = QComboBox()
+        for key in DOUBLE_CLICK_ACTIONS:
+            self.double_click.addItem(tr(f"DoubleClick{key.capitalize()}"), key)
+        self.double_click.setCurrentIndex(
+            max(0, self.double_click.findData(self.settings.double_click_action))
+        )
+        self.double_click.currentIndexChanged.connect(self._double_click_changed)
+        layout.addWidget(
+            SettingRow(
+                tr("SettingsDoubleClickTitle"),
+                tr("SettingsDoubleClickDesc"),
+                self.double_click,
+                "apps_list",
+            )
+        )
+        self._toggle_row(
+            layout, "row_show_up_down", tr("SettingsRowUpDown"), tr("SettingsRowUpDownDesc"), "up"
+        )
+        self._toggle_row(
+            layout, "row_show_folder", tr("SettingsRowFolder"), tr("SettingsRowFolderDesc"), "folder"
+        )
+        self._toggle_row(
+            layout, "row_show_delete", tr("SettingsRowDelete"), tr("SettingsRowDeleteDesc"), "delete"
+        )
+        self.conflict_mode = QComboBox()
+        for key in CONFLICT_FILTER_MODES:
+            self.conflict_mode.addItem(tr(f"ConflictFilter{key.capitalize()}"), key)
+        self.conflict_mode.setCurrentIndex(
+            max(0, self.conflict_mode.findData(self.settings.conflict_filter_mode))
+        )
+        self.conflict_mode.currentIndexChanged.connect(self._conflict_mode_changed)
+        layout.addWidget(
+            SettingRow(
+                tr("SettingsConflictFilterTitle"),
+                tr("SettingsConflictFilterDesc"),
+                self.conflict_mode,
+                "warning",
+            )
+        )
+
+    def _mods_page(self, layout: QVBoxLayout) -> None:
         self._toggle_row(
             layout, "mod_order_enabled", tr("SettingsModOrderTitle"), tr("SettingsModOrderDesc"), "sort"
         )
@@ -320,6 +460,23 @@ class SettingsDialog(QDialog):
             tr("SettingsBackupOrderOnApplyDesc"),
             "save",
         )
+        self._section(layout, tr("SettingsSectionLaunchPresets"))
+        self.presets_list = QListWidget()
+        self.presets_list.setMinimumHeight(110)
+        layout.addWidget(self.presets_list)
+        preset_buttons = QHBoxLayout()
+        add_preset = secondary_button(tr("SettingsPresetAdd"), "add")
+        add_preset.clicked.connect(self._add_preset)
+        remove_preset = secondary_button(tr("SettingsPresetRemove"), "delete")
+        remove_preset.clicked.connect(self._remove_preset)
+        reset_presets = secondary_button(tr("SettingsPresetReset"), "reload")
+        reset_presets.clicked.connect(self._reset_presets)
+        preset_buttons.addWidget(add_preset)
+        preset_buttons.addWidget(remove_preset)
+        preset_buttons.addWidget(reset_presets)
+        preset_buttons.addStretch(1)
+        layout.addLayout(preset_buttons)
+        self._fill_presets()
         self._section(layout, tr("SettingsSectionInstallations"))
         for game in GameType:
             button = secondary_button(tr("SelectFolderButton"), "folder")
@@ -394,6 +551,17 @@ class SettingsDialog(QDialog):
                     tr("SettingsBackupFolderTitle"), tr("SettingsBackupFolderDesc"), open_button, "folder"
                 )
             )
+        if self.hooks.open_safety is not None:
+            safety_button = secondary_button(tr("SettingsOpenFolder"), "folder")
+            safety_button.clicked.connect(self.hooks.open_safety)
+            layout.addWidget(
+                SettingRow(
+                    tr("SettingsSafetyFolderTitle"),
+                    tr("SettingsSafetyFolderDesc"),
+                    safety_button,
+                    "shield",
+                )
+            )
 
     # ------------------------------------------------------------------ behaviour
     def _set_checked_silently(self, name: str, value: bool) -> None:
@@ -422,8 +590,94 @@ class SettingsDialog(QDialog):
         if name == "is_dark_mode":
             self.hooks.theme_changed(checked)
             self.refresh_theme()
-        elif name in ("allow_workshop_mod_actions", "enable_file_renaming", "compact_mod_list"):
+        elif name in (
+            "allow_workshop_mod_actions",
+            "enable_file_renaming",
+            "compact_mod_list",
+            "show_column_version",
+            "show_column_category",
+            "show_column_workshop",
+            "show_column_note",
+            "row_show_up_down",
+            "row_show_folder",
+            "row_show_delete",
+        ):
             self.hooks.view_changed()
+
+    def _double_click_changed(self) -> None:
+        self.settings.double_click_action = str(self.double_click.currentData() or "folder")
+        self.hooks.save()
+
+    def _conflict_mode_changed(self) -> None:
+        self.settings.conflict_filter_mode = str(self.conflict_mode.currentData() or "all")
+        self.hooks.save()
+        self.hooks.view_changed()
+
+    def _density_changed(self) -> None:
+        self.settings.set_density(str(self.density.currentData()))
+        self.hooks.save()
+        self.hooks.theme_changed(self.settings.is_dark_mode)
+        self.hooks.view_changed()
+
+    def _font_scale_changed(self) -> None:
+        self.settings.font_scale = float(self.font_scale.currentData())
+        self.hooks.save()
+        self.hooks.theme_changed(self.settings.is_dark_mode)
+
+    def _accent_changed(self) -> None:
+        self.settings.accent_color = str(self.accent.currentData() or "")
+        self.hooks.save()
+        self.hooks.theme_changed(self.settings.is_dark_mode)
+        self.refresh_theme()
+
+    def _hotkeys_changed(self) -> None:
+        self.settings.hotkey_apply = self.hotkey_apply.text().strip() or self.settings.hotkey_apply
+        self.settings.hotkey_revert = self.hotkey_revert.text().strip() or self.settings.hotkey_revert
+        self.settings.hotkey_settings = self.hotkey_settings.text().strip() or self.settings.hotkey_settings
+        self.hooks.save()
+        if self.hooks.hotkeys_changed:
+            self.hooks.hotkeys_changed()
+
+    def _fill_presets(self) -> None:
+        self.presets_list.clear()
+        for preset in self.settings.ensure_launch_presets():
+            name = str(preset.get("name", ""))
+            args = str(preset.get("args", ""))
+            item = QListWidgetItem(f"{name}  ·  {args or tr('LaunchPresetVanilla')}")
+            self.presets_list.addItem(item)
+
+    def _add_preset(self) -> None:
+        name = dialogs.ask_text(self, tr("SettingsPresetAdd"), tr("SettingsPresetNamePrompt"))
+        if not name:
+            return
+        args = dialogs.ask_text(self, tr("SettingsPresetAdd"), tr("SettingsPresetArgsPrompt"), "") or ""
+        self.settings.ensure_launch_presets().append(
+            {"name": name, "args": args, "dev_mode": "-devmode" in args}
+        )
+        self.hooks.save()
+        self._fill_presets()
+        if self.hooks.presets_changed:
+            self.hooks.presets_changed()
+
+    def _remove_preset(self) -> None:
+        row = self.presets_list.currentRow()
+        presets = self.settings.ensure_launch_presets()
+        if row < 0 or row >= len(presets):
+            return
+        presets.pop(row)
+        if not presets:
+            self.settings.launch_presets = default_launch_presets()
+        self.hooks.save()
+        self._fill_presets()
+        if self.hooks.presets_changed:
+            self.hooks.presets_changed()
+
+    def _reset_presets(self) -> None:
+        self.settings.launch_presets = default_launch_presets()
+        self.hooks.save()
+        self._fill_presets()
+        if self.hooks.presets_changed:
+            self.hooks.presets_changed()
 
     def _launch_args_changed(self) -> None:
         value = self.launch_args.text().strip()

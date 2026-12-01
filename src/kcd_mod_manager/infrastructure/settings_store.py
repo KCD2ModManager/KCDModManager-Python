@@ -27,13 +27,24 @@ def coerce_value(value: Any, default: Any) -> Any:
         if isinstance(value, str):
             return value.strip().lower() == "true"
         return default
-    if isinstance(default, int):
+    if isinstance(default, int) and not isinstance(default, bool):
         try:
             return int(value)
         except (TypeError, ValueError):
             return default
+    if isinstance(default, float):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return default
     if isinstance(default, str):
         return value if isinstance(value, str) else default
+    if isinstance(default, list):
+        if not isinstance(value, list):
+            return list(default)
+        if default and isinstance(default[0], dict):
+            return [item for item in value if isinstance(item, dict)]
+        return list(value)
     return value
 
 
@@ -52,6 +63,11 @@ def settings_from_dict(data: dict[str, Any]) -> AppSettings:
         settings.launch_via_store_kcd1 = settings.launch_via_store
     if "launch_via_store_kcd2" not in data:
         settings.launch_via_store_kcd2 = settings.launch_via_store
+    if "ui_density" not in data and data.get("compact_mod_list"):
+        settings.ui_density = "compact"
+    settings.sync_density_flags()
+    if not settings.launch_presets:
+        settings.ensure_launch_presets()
     return settings
 
 

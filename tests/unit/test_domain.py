@@ -137,6 +137,23 @@ class TestModOrder:
         assert [m.path.name if m.path else m.id for m in ordered] == ["Actual_Folder", "other"]
         assert [m.is_enabled for m in ordered] == [False, True]
 
+    def test_apply_order_matches_workshop_id(self, tmp_path: Path) -> None:
+        workshop = Mod(
+            id="From Workshop",
+            name="WS",
+            path=tmp_path / "3141592",
+            number=1,
+            is_workshop_mod=True,
+            workshop_id="3141592",
+        )
+        other = Mod(id="local", name="Local", path=tmp_path / "local", number=2)
+        ordered = apply_order_entries(
+            [workshop, other],
+            [OrderEntry("3141592", False), OrderEntry("local", True)],
+        )
+        assert [m.id for m in ordered] == ["From Workshop", "local"]
+        assert ordered[0].is_enabled is False
+
     def test_round_trip(self) -> None:
         items = mods("a", "b")
         items[0].is_enabled = True

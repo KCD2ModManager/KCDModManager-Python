@@ -202,12 +202,18 @@ class RowMetrics:
 
 STANDARD_ROW = RowMetrics(height=60, margin_y=3, button=28, name_px=14, text_pad_y=5)
 COMPACT_ROW = RowMetrics(height=32, margin_y=1, button=24, name_px=13, text_pad_y=0)
+SPACIOUS_ROW = RowMetrics(height=72, margin_y=4, button=30, name_px=15, text_pad_y=8)
+DENSITY_METRICS = {
+    "compact": COMPACT_ROW,
+    "comfortable": STANDARD_ROW,
+    "spacious": SPACIOUS_ROW,
+}
 ROW_MARGIN_X = 0
 PAD_X = 14
 SELECTION_BAR = 3
 BUTTON_GAP = 2
 ICON_SIZE = 16
-VERSION_WIDTH = 72
+VERSION_WIDTH = 96
 CATEGORY_WIDTH = 130
 DISABLED_OPACITY = 0.6
 
@@ -266,16 +272,55 @@ class ModDelegate(QStyledItemDelegate):
         self.dark = dark
         self.button_enabled: ButtonPredicate = lambda _mod, _name: True
         self._pressed: tuple[int, str] | None = None
-        self.compact = False
+        self.density = "comfortable"
+        self.show_version = True
+        self.show_category = True
+        self.show_workshop = True
+        self.show_note = False
+        self.show_up_down = True
+        self.show_delete = True
+        self.show_folder = True
         self.conflict_winners: set[str] = set()
         self.conflict_participants: set[str] = set()
+
+    @property
+    def compact(self) -> bool:
+        return self.density == "compact"
+
+    @compact.setter
+    def compact(self, value: bool) -> None:
+        if value:
+            self.density = "compact"
+        elif self.density == "compact":
+            self.density = "comfortable"
 
     def set_theme(self, palette: Palette, dark: bool) -> None:
         self.palette, self.dark = palette, dark
 
+    def apply_column_flags(
+        self,
+        *,
+        density: str,
+        version: bool = True,
+        category: bool = True,
+        workshop: bool = True,
+        note: bool = False,
+        up_down: bool = True,
+        delete: bool = True,
+        folder: bool = True,
+    ) -> None:
+        self.density = density if density in DENSITY_METRICS else "comfortable"
+        self.show_version = version
+        self.show_category = category
+        self.show_workshop = workshop
+        self.show_note = note
+        self.show_up_down = up_down
+        self.show_delete = delete
+        self.show_folder = folder
+
     @property
     def metrics(self) -> RowMetrics:
-        return COMPACT_ROW if self.compact else STANDARD_ROW
+        return DENSITY_METRICS.get(self.density, STANDARD_ROW)
 
     # ------------------------------------------------------------------ geometry
     def sizeHint(self, option: QStyleOptionViewItem, index: ModelIndex) -> QSize:
@@ -292,19 +337,28 @@ class ModDelegate(QStyledItemDelegate):
         for name in reversed(self.BUTTONS):
             if name == "update" and not mod.has_update:
                 continue
+            if name in ("up", "down") and not self.show_up_down:
+                continue
+            if name == "delete" and not self.show_delete:
+                continue
+            if name == "folder" and not self.show_folder:
+                continue
             x -= m.button
             buttons[name] = QRect(x, cy - m.button // 2, m.button, m.button)
             x -= BUTTON_GAP
         category = QRect()
-        if self.compact:
+        if self.compact and self.show_category:
             category = QRect(x - CATEGORY_WIDTH - 6, card.top(), CATEGORY_WIDTH, card.height())
             x = category.left()
-        version = QRect(x - VERSION_WIDTH - 6, card.top(), VERSION_WIDTH, card.height())
+        version = QRect()
+        if self.show_version:
+            version = QRect(x - VERSION_WIDTH - 6, card.top(), VERSION_WIDTH, card.height())
+            x = version.left()
         text_left = (warning.right() if warning.width() else checkbox.right()) + 9
         text = QRect(
             text_left,
             card.top() + m.text_pad_y,
-            max(10, version.left() - text_left - 10),
+            max(10, x - text_left - 10),
             card.height() - 2 * m.text_pad_y,
         )
         return RowLayout(card, checkbox, warning, text, version, category, buttons)
@@ -377,12 +431,17 @@ class ModDelegate(QStyledItemDelegate):
 
         version_font = _font(base_font, 12, italic=True)
         painter.setFont(version_font)
-        painter.setPen(QColor(p.text_secondary))
+        if mod.has_update and mod.latest_version:
+            version_text = f"{mod.version or '?'} → {mod.latest_version}"
+            painter.setPen(QColor(p.primary))
+        else:
+            version_text = mod.version or ""
+            painter.setPen(QColor(p.text_secondary))
         painter.drawText(
             lay.version,
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             QFontMetrics(version_font).elidedText(
-                mod.version or "", Qt.TextElideMode.ElideLeft, lay.version.width()
+                version_text, Qt.TextElideMode.ElideLeft, lay.version.width()
             ),
         )
         if lay.category.width() and mod.category_name:
@@ -410,7 +469,12 @@ class ModDelegate(QStyledItemDelegate):
         small = _font(base_font, 12)
         badge_font = _font(base_font, 10)
         fm = QFontMetrics(name_font)
-        has_subtitle = bool(mod.category_name) and not self.compact
+        subtitle_parts: list[str] = []
+        if self.show_category and mod.category_name and not self.compact:
+            subtitle_parts.append(mod.category_name)
+        if self.show_note and mod.note:
+            subtitle_parts.append(mod.note)
+        has_subtitle = bool(subtitle_parts)
         name_height = fm.height()
         block = name_height + (QFontMetrics(small).height() + 1 if has_subtitle else 0)
         top = lay.text.top() + (lay.text.height() - block) // 2
@@ -418,7 +482,8 @@ class ModDelegate(QStyledItemDelegate):
 
         badge_text = tr("WorkshopBadgeText")
         badge_fm = QFontMetrics(badge_font)
-        badge_width = badge_fm.horizontalAdvance(badge_text) + 12 if mod.is_workshop_mod else 0
+        show_badge = self.show_workshop and mod.is_workshop_mod
+        badge_width = badge_fm.horizontalAdvance(badge_text) + 12 if show_badge else 0
         elided = fm.elidedText(
             mod.name, Qt.TextElideMode.ElideRight, max(10, name_rect.width() - badge_width - 8)
         )
@@ -426,7 +491,7 @@ class ModDelegate(QStyledItemDelegate):
         painter.setPen(QColor(p.text if mod.is_enabled else p.text_disabled))
         painter.drawText(name_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
 
-        if mod.is_workshop_mod:
+        if show_badge:
             badge_height = badge_fm.height() + 4
             badge = QRectF(
                 name_rect.left() + fm.horizontalAdvance(elided) + 8,
@@ -449,7 +514,7 @@ class ModDelegate(QStyledItemDelegate):
                 sub_rect,
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
                 QFontMetrics(small).elidedText(
-                    mod.category_name or "", Qt.TextElideMode.ElideRight, sub_rect.width()
+                    " · ".join(subtitle_parts), Qt.TextElideMode.ElideRight, sub_rect.width()
                 ),
             )
 

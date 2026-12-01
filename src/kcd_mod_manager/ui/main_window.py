@@ -60,9 +60,15 @@ from kcd_mod_manager import __version__
 from kcd_mod_manager.application.endorsement import record_launch, should_ask_for_endorsement
 from kcd_mod_manager.application.library import BACKUP_ROOT_NAME, InstallResult, InstallStatus
 from kcd_mod_manager.application.session import SessionError, UpdateCheckSummary
+from kcd_mod_manager.application.setup_guide import (
+    consume_tip,
+    mark_whats_new_seen,
+    needs_setup_wizard,
+    needs_whats_new,
+    tip_key_for_launch,
+)
 from kcd_mod_manager.bootstrap import AppContext
 from kcd_mod_manager.domain import profiles as prof
-from kcd_mod_manager.domain.highlight import PRESETS
 from kcd_mod_manager.domain.library_view import (
     UNCATEGORIZED,
     QuickFilter,
@@ -70,7 +76,8 @@ from kcd_mod_manager.domain.library_view import (
     next_sort_mode,
     visible_mods,
 )
-from kcd_mod_manager.domain.models import ConflictGroup, GameInstall, GameType, Mod
+from kcd_mod_manager.domain.mod_order import renumber
+from kcd_mod_manager.domain.models import ConflictGroup, GameInstall, GameType, Mod, ModProfile
 from kcd_mod_manager.domain.naming import extract_mod_number
 from kcd_mod_manager.i18n import tr
 from kcd_mod_manager.infrastructure.app_updates import (
@@ -113,11 +120,14 @@ from kcd_mod_manager.ui.dialogs import (
     ConflictDialog,
     GameSelectionDialog,
 )
-from kcd_mod_manager.ui.icons import swatch
+from kcd_mod_manager.ui.mod_context_menu import build_mod_menu, remember_action, toggle_pin
+from kcd_mod_manager.ui.mod_details_panel import ModDetailsPanel
 from kcd_mod_manager.ui.mod_list import ModDelegate, ModListModel, ModListView
 from kcd_mod_manager.ui.settings_dialog import SettingsDialog, SettingsHooks
+from kcd_mod_manager.ui.setup_wizard import SetupWizard
 from kcd_mod_manager.ui.tasks import GuiInvoker, TaskRunner
 from kcd_mod_manager.ui.theme import apply_theme, current_palette, palette_for
+from kcd_mod_manager.ui.whats_new_dialog import WhatsNewDialog
 from kcd_mod_manager.ui.widgets import (
     Card,
     GameRunningOverlay,
@@ -137,11 +147,7 @@ from kcd_mod_manager.ui.widgets import (
     themed_icon,
 )
 
-LAUNCH_PRESETS: tuple[tuple[str, str, bool], ...] = (
-    ("LaunchPresetVanilla", "", False),
-    ("LaunchPresetDev", "-devmode", True),
-    ("LaunchPresetDevCfg", "-devmode +exec user.cfg", True),
-)
+PROFILE_BADGE_COLORS = ("#0078D4", "#107C10", "#D83B01", "#8764B8", "#C239B3", "#FFB900")
 
 log = logging.getLogger(__name__)
 
@@ -152,6 +158,7 @@ SORT_LABELS = {
 }
 ARCHIVE_FILTER = "*.zip *.7z *.rar"
 ENDORSE_PROMPT_DELAY_MS = 8000
+CONFLICT_SCAN_DEFER_MS = 2000
 
 
 class MainWindow(QMainWindow):
@@ -178,6 +185,7 @@ class MainWindow(QMainWindow):
         self._app_update_offered = False
         self._game_running = False
         self._tray_for_game = False
+        self._tray_message_action: Callable[[], None] | None = None
         self._game_timer = QTimer(self)
         self._game_timer.setInterval(2000)
         self._game_timer.timeout.connect(self._refresh_game_running)
@@ -188,6 +196,7 @@ class MainWindow(QMainWindow):
         self._folder_reload_timer.setSingleShot(True)
         self._folder_reload_timer.setInterval(1000)
         self._folder_reload_timer.timeout.connect(self._reload_after_folder_change)
+        self._last_watched_change = ""
         self._apply_pulse: QPropertyAnimation | None = None
 
         self.setWindowTitle(f"KCD Mod Manager {__version__}")
@@ -206,8 +215,8 @@ class MainWindow(QMainWindow):
     def _build_ui(self) -> None:
         self.menuBar().hide()
         self.settings_action = QAction(tr("MenuSettings"), self)
-        self.settings_action.setShortcut("Ctrl+,")
         self.settings_action.triggered.connect(self.open_settings)
+        self._shortcuts: list[QShortcut] = []
         self.login_action = QAction(tr("MenuLogin"), self)
         self.login_action.triggered.connect(self.login)
         self.logout_action = QAction(tr("MenuLogout"), self)
@@ -309,6 +318,8 @@ class MainWindow(QMainWindow):
         profile_caption.addWidget(self._caption(tr("SidebarProfile"), sidebar))
         self.profile_badge = Pill("", "neutral", sidebar)
         self.profile_badge.hide()
+        self.profile_badge.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.profile_badge.clicked.connect(self._choose_profile_color)
         profile_caption.addWidget(self.profile_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         profile_caption.addStretch(1)
         layout.addLayout(profile_caption)
@@ -323,6 +334,11 @@ class MainWindow(QMainWindow):
             ("CreateProfileText", "add", "accent_text", self.create_profile),
             ("DuplicateProfileText", "copy", "text_secondary", self.duplicate_profile),
             ("SaveProfileText", "save", "success", self.save_profile),
+            ("SyncProfileFromOrderText", "reload", "accent_text", self.sync_profile_from_order),
+            ("ExportProfileText", "archive", "text_secondary", self.export_profile),
+            ("ImportProfileText", "folder_add", "text_secondary", self.import_profile),
+            ("SaveProfileTemplateText", "tag", "text_secondary", self.save_profile_template),
+            ("ApplyProfileTemplateText", "checkmark", "accent_text", self.apply_profile_template),
             ("DeleteProfileText", "delete", "error", self.delete_profile),
         ):
             button = IconButton(icon_name, color, tr(key), sidebar)
@@ -366,6 +382,13 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.scan_row)
 
         self.updates_nav = self._nav_button(tr("MenuCheckUpdates"), "update", self.check_all_updates)
+        updates_layout = QHBoxLayout(self.updates_nav)
+        updates_layout.setContentsMargins(0, 0, 10, 0)
+        updates_layout.addStretch(1)
+        self.updates_badge = Pill("0", "success", self.updates_nav)
+        self.updates_badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.updates_badge.hide()
+        updates_layout.addWidget(self.updates_badge)
         layout.addWidget(self.updates_nav)
         self.app_update_nav = self._nav_button(tr("MenuCheckAppUpdate"), "update", self.check_app_update)
         layout.addWidget(self.app_update_nav)
@@ -374,6 +397,7 @@ class MainWindow(QMainWindow):
         folders_menu.addAction(tr("MenuOpenModsFolder"), self._open_mods_folder)
         folders_menu.addAction(tr("MenuOpenDataFolder"), lambda: self._open(self.ctx.paths.data_dir))
         folders_menu.addAction(tr("MenuOpenLogFolder"), lambda: self._open(self.ctx.paths.logs_dir))
+        folders_menu.addAction(tr("MenuOpenSafetyFolder"), self._open_safety)
         self.folders_nav.clicked.connect(
             lambda: folders_menu.exec(self.folders_nav.mapToGlobal(self.folders_nav.rect().topRight()))
         )
@@ -462,6 +486,7 @@ class MainWindow(QMainWindow):
         self.quick_filter_combo.setToolTip(tr("FilterQuickTooltip"))
         self.quick_filter_combo.addItem(tr("FilterQuickAll"), QuickFilter.ALL)
         self.quick_filter_combo.addItem(tr("FilterQuickConflicts"), QuickFilter.CONFLICTS)
+        self.quick_filter_combo.addItem(tr("FilterQuickConflictLosers"), QuickFilter.CONFLICT_LOSERS)
         self.quick_filter_combo.addItem(tr("FilterQuickUpdates"), QuickFilter.UPDATES)
         self.quick_filter_combo.currentIndexChanged.connect(self._quick_filter_changed)
         filters.addWidget(self.quick_filter_combo)
@@ -490,10 +515,14 @@ class MainWindow(QMainWindow):
         self.disable_all_button.clicked.connect(lambda: self.set_all_enabled(False))
         self.dirty_badge = Pill(tr("OrderPendingBadge"), "warning")
         self.dirty_badge.hide()
-        self.apply_order_button = primary_button(tr("ButtonApplyOrder"), "checkmark_filled")
+        self.apply_order_button = secondary_button(tr("ButtonApplyOrder"), "checkmark_filled")
+        self.apply_order_button.setObjectName("primaryCompact")
+        self.apply_order_button.setFixedHeight(28)
+        themed_icon(self.apply_order_button, "checkmark_filled", "#FFFFFF", 14)
         self.apply_order_button.clicked.connect(self.apply_pending_order)
         self.apply_order_button.hide()
         self.revert_order_button = secondary_button(tr("ButtonRevertOrder"), "history")
+        self.revert_order_button.setFixedHeight(28)
         self.revert_order_button.clicked.connect(self.revert_pending_order)
         self.revert_order_button.hide()
         self.import_order_button = secondary_button(tr("ButtonImportOrder"), "folder")
@@ -515,11 +544,33 @@ class MainWindow(QMainWindow):
         actions.addWidget(self.compact_button)
         actions.addWidget(self.update_manifests_button)
         page.addLayout(actions)
-        QShortcut(QKeySequence.StandardKey.Save, self, self.apply_pending_order)
+        self._rebuild_shortcuts()
+
+        self.bulk_bar = QFrame()
+        self.bulk_bar.setObjectName("card")
+        bulk_layout = QHBoxLayout(self.bulk_bar)
+        bulk_layout.setContentsMargins(10, 6, 10, 6)
+        bulk_layout.setSpacing(8)
+        self.bulk_label = label("", "secondary")
+        bulk_layout.addWidget(self.bulk_label, 1)
+        self.bulk_enable = secondary_button(tr("ContextMenuEnableSelected", 0), "checkmark")
+        self.bulk_enable.clicked.connect(lambda: self.set_selected_enabled(self.selected_mods(), True))
+        self.bulk_disable = secondary_button(tr("ContextMenuDisableSelected", 0), "dismiss")
+        self.bulk_disable.clicked.connect(lambda: self.set_selected_enabled(self.selected_mods(), False))
+        self.bulk_details = secondary_button(tr("ModDetailsTitle"), "info")
+        self.bulk_details.clicked.connect(self._show_details_for_selection)
+        bulk_layout.addWidget(self.bulk_enable)
+        bulk_layout.addWidget(self.bulk_disable)
+        bulk_layout.addWidget(self.bulk_details)
+        self.bulk_bar.hide()
+        page.addWidget(self.bulk_bar)
 
         self.list_host = QWidget()
-        list_layout = QVBoxLayout(self.list_host)
-        list_layout.setContentsMargins(0, 0, 0, 0)
+        host_layout = QHBoxLayout(self.list_host)
+        host_layout.setContentsMargins(0, 0, 0, 0)
+        host_layout.setSpacing(8)
+        list_column = QVBoxLayout()
+        list_column.setContentsMargins(0, 0, 0, 0)
         self.model = ModListModel(self)
         self.model.move_requested.connect(self._drop_move)
         self.list_view = ModListView(self.list_host)
@@ -538,6 +589,8 @@ class MainWindow(QMainWindow):
         self.list_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list_view.customContextMenuRequested.connect(self._context_menu_at)
         self.list_view.doubleClicked.connect(self._mod_double_clicked)
+        self.list_view.selectionModel().selectionChanged.connect(self._selection_changed)
+        self.list_view.installEventFilter(self)
         self.delegate = ModDelegate(
             self.list_view, palette_for(self.settings.is_dark_mode), self.settings.is_dark_mode
         )
@@ -545,7 +598,22 @@ class MainWindow(QMainWindow):
         self.delegate.toggled.connect(self.toggle_mod)
         self.delegate.action.connect(self._row_action)
         self.list_view.setItemDelegate(self.delegate)
-        list_layout.addWidget(self.list_view)
+        list_column.addWidget(self.list_view, 1)
+        host_layout.addLayout(list_column, 1)
+        self.details_panel = ModDetailsPanel(self.list_host)
+        self.details_panel.set_handlers(
+            close=self._hide_details_panel,
+            edit_note=lambda: self.change_note(self.details_panel.mod) if self.details_panel.mod else None,
+            open_folder=lambda: (
+                self._open(self.details_panel.mod.path)
+                if self.details_panel.mod and self.details_panel.mod.path
+                else None
+            ),
+            visit=lambda: self.visit_website(self.details_panel.mod) if self.details_panel.mod else None,
+            update=lambda: self.update_mod(self.details_panel.mod) if self.details_panel.mod else None,
+        )
+        self.details_panel.setVisible(self.settings.details_panel_visible)
+        host_layout.addWidget(self.details_panel)
         self.loading_overlay = LoadingOverlay(self.list_host, tr("LoadingModsText"))
         self.game_overlay = GameRunningOverlay(self.list_host, tr("GameRunningOverlayText"))
         self.game_overlay.stop_requested.connect(self.stop_game)
@@ -592,10 +660,7 @@ class MainWindow(QMainWindow):
         self.preset_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.preset_button.setMinimumHeight(40)
         self.preset_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        preset_menu = RoundedMenu("", self.preset_button)
-        for key, args, dev in LAUNCH_PRESETS:
-            preset_menu.addAction(tr(key), lambda a=args, d=dev: self.apply_launch_preset(a, d))
-        self.preset_button.setMenu(preset_menu)
+        self._rebuild_preset_menu()
         footer.addWidget(self.preset_button)
 
         self.start_button = primary_button(tr("ButtonStartGame"), "play_filled")
@@ -636,7 +701,41 @@ class MainWindow(QMainWindow):
                 if event.button() == Qt.MouseButton.LeftButton and not self.switch_game_button.underMouse():
                     self.switch_game()
                     return True
+        if watched is getattr(self, "list_view", None) and event.type() == QEvent.Type.KeyPress:
+            from PySide6.QtGui import QKeyEvent
+
+            if isinstance(event, QKeyEvent) and self._handle_list_shortcut(event):
+                return True
         return super().eventFilter(watched, event)
+
+    def _handle_list_shortcut(self, event: object) -> bool:
+        from PySide6.QtGui import QKeyEvent
+
+        if not isinstance(event, QKeyEvent) or event.modifiers() not in (
+            Qt.KeyboardModifier.NoModifier,
+            Qt.KeyboardModifier.KeypadModifier,
+        ):
+            return False
+        mod = self._selected_mod()
+        if mod is None:
+            return False
+        key = event.key()
+        if key == Qt.Key.Key_N:
+            self.change_note(mod)
+            return True
+        if key == Qt.Key.Key_C:
+            self.assign_category(mod)
+            return True
+        if key == Qt.Key.Key_F and mod.path is not None:
+            self._open(mod.path)
+            return True
+        if key == Qt.Key.Key_I:
+            self._show_details(mod)
+            return True
+        if key == Qt.Key.Key_Delete and not mod.is_workshop_mod:
+            self.delete_mod(mod)
+            return True
+        return False
 
     def _refresh_game_cover(self) -> None:
         game = self.session.game
@@ -697,7 +796,12 @@ class MainWindow(QMainWindow):
     def apply_theme(self) -> None:
         app = QApplication.instance()
         if isinstance(app, QApplication):
-            palette = apply_theme(app, self.settings.is_dark_mode)
+            palette = apply_theme(
+                app,
+                self.settings.is_dark_mode,
+                accent=self.settings.resolved_accent(),
+                font_scale=self.settings.font_scale,
+            )
             self.delegate.set_theme(palette, self.settings.is_dark_mode)
             refresh_theme(self)
             self.account_icon.setPixmap(icons.pixmap("person", palette.text_secondary, 16))
@@ -816,6 +920,22 @@ class MainWindow(QMainWindow):
             ids.update(group.mod_ids)
         return frozenset(ids)
 
+    def _conflict_loser_ids(self) -> frozenset[str]:
+        ids: set[str] = set()
+        for group in self.session.conflicts:
+            if len(group.mod_ids) > 1:
+                ids.update(group.mod_ids[:-1])
+        return frozenset(ids)
+
+    def _conflict_filter_ids(self) -> frozenset[str] | None:
+        if self.quick_filter is QuickFilter.CONFLICT_LOSERS:
+            return self._conflict_loser_ids()
+        if self.quick_filter is QuickFilter.CONFLICTS:
+            if self.settings.conflict_filter_mode == "losers":
+                return self._conflict_loser_ids()
+            return self._conflict_ids()
+        return None
+
     def _button_enabled(self, mod: Mod, name: str) -> bool:
         if name in ("up", "down"):
             return self.reorder_allowed
@@ -833,7 +953,7 @@ class MainWindow(QMainWindow):
             self.sort_mode,
             self.session.categories,
             quick_filter=self.quick_filter,
-            conflict_ids=self._conflict_ids() if self.quick_filter is QuickFilter.CONFLICTS else None,
+            conflict_ids=self._conflict_filter_ids(),
         )
 
     # ================================================================== view refresh
@@ -842,8 +962,23 @@ class MainWindow(QMainWindow):
         try:
             selected = self._selected_mod()
             selected_ids = {m.id for m in self.selected_mods()}
-            self.delegate.compact = self.settings.compact_mod_list
-            self.compact_button.setChecked(self.settings.compact_mod_list)
+            self.settings.sync_density_flags()
+            self.delegate.apply_column_flags(
+                density=self.settings.ui_density,
+                version=self.settings.show_column_version,
+                category=self.settings.show_column_category,
+                workshop=self.settings.show_column_workshop,
+                note=self.settings.show_column_note,
+                up_down=self.settings.row_show_up_down,
+                delete=self.settings.row_show_delete,
+                folder=self.settings.row_show_folder,
+            )
+            self.compact_button.setChecked(self.settings.ui_density == "compact")
+            self.details_panel.setVisible(self.settings.details_panel_visible)
+            current = self._selected_mod()
+            if self.settings.details_panel_visible:
+                self.details_panel.set_mod(current)
+            self._refresh_bulk_bar()
             self.model.reorder_allowed = self.reorder_allowed
             self.model.set_mods(self.visible())
             if selected is not None:
@@ -886,6 +1021,9 @@ class MainWindow(QMainWindow):
             self.conflict_badge.setText(str(count))
             self.conflict_badge.setVisible(count > 0)
             self._refresh_conflict_button()
+            updates = sum(1 for m in self.session.mods if m.has_update)
+            self.updates_badge.setText(str(updates))
+            self.updates_badge.setVisible(updates > 0)
             self.category_row.setVisible(bool(self.session.categories))
             self._refresh_order_buttons()
             self._refresh_conflict_marks()
@@ -902,6 +1040,14 @@ class MainWindow(QMainWindow):
         self.profile_badge.setText(name)
         self.profile_badge.setVisible(bool(name))
         self.profile_badge.setToolTip(tr("ProfileActiveTooltip", name) if name else "")
+        color = None
+        if name and self.session.game is not None:
+            profile = self.session.profile_store.load(self.session.game, name)
+            if profile is not None:
+                raw = profile.extra.get("BadgeColor")
+                if isinstance(raw, str) and raw.startswith("#"):
+                    color = raw
+        self.profile_badge.set_custom_colors(color)
 
     def _refresh_order_buttons(self) -> None:
         dirty = self.session.order_dirty
@@ -1026,9 +1172,53 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, lambda: dialogs.warn(self, tr("SettingsRecovered")))
         if not self.ctx.credentials.is_secure and self.ctx.nexus.is_logged_in:
             log.warning("Nexus API key is stored in a file because no keyring is available")
+        QTimer.singleShot(0, self._run_startup_guides)
         if self.online:
             self._startup_online_checks()
         return True
+
+    def _run_startup_guides(self) -> None:
+        first_run = self.ctx.first_run
+        if needs_setup_wizard(self.settings, first_run=first_run):
+            SetupWizard(
+                self,
+                self.settings,
+                first_run=first_run,
+                on_preview=self._preview_settings,
+            ).exec()
+            self._preview_settings()
+            self.session.save_settings()
+        elif needs_whats_new(self.settings, __version__):
+            WhatsNewDialog(self).exec()
+            mark_whats_new_seen(self.settings, __version__)
+            self.session.save_settings()
+        else:
+            mark_whats_new_seen(self.settings, __version__)
+            self.session.save_settings()
+        tip = tip_key_for_launch(self.settings)
+        if tip:
+            dialogs.info(self, tr(tip), tr("TipOfDayTitle"))
+            consume_tip(self.settings)
+            self.session.save_settings()
+        if self.settings.start_in_tray:
+            self._setup_tray()
+            self.hide()
+            tray = getattr(self, "tray", None)
+            if tray is not None:
+                tray.show()
+                tray.showMessage(
+                    tr("TrayShowWindow"),
+                    tr("StatusStartInTray"),
+                    QSystemTrayIcon.MessageIcon.Information,
+                    3000,
+                )
+
+    def _preview_settings(self) -> None:
+        self.apply_theme()
+        self.refresh_view()
+        self._rebuild_shortcuts()
+        self._rebuild_preset_menu()
+        self._sync_store_launch_toggle()
 
     def choose_game(self) -> GameType | None:
         dialog = GameSelectionDialog(self, dict(self.session.installs), self.session.set_manual_install)
@@ -1067,20 +1257,30 @@ class MainWindow(QMainWindow):
             self.session.load_profiles()
             name = self.session.initial_profile_name()
             if name:
-                self.session.apply_profile(name)
+                # Keep Mods/mod_order.txt as source of truth on startup; sync profile to it.
+                self.session.apply_profile(name, write_game_order=False)
 
         def done(_: object) -> None:
             self._show_loading(False)
             self._watch_mods_folder()
             self.refresh_view()
             self.status(tr("StatusReady"))
-            self.scan_conflicts()
+            if self.settings.auto_scan_conflicts:
+                # Let the list paint first; cold pak scans can take seconds.
+                QTimer.singleShot(CONFLICT_SCAN_DEFER_MS, self._deferred_conflict_scan)
 
         def failed(exc: BaseException) -> None:
             self._show_loading(False)
             self._task_failed(exc, "ErrorFailedToLoadMods")
 
         self.tasks.run(work, done, failed)
+
+    def _deferred_conflict_scan(self) -> None:
+        if self.session.install is None or self._scan_cancel is not None or self.tasks.busy:
+            return
+        if not self.settings.auto_scan_conflicts:
+            return
+        self.scan_conflicts()
 
     def _task_failed(self, exc: BaseException, key: str | None = None) -> None:
         log.error("Task failed: %s", exc, exc_info=exc)
@@ -1111,6 +1311,8 @@ class MainWindow(QMainWindow):
         self.tasks.run(work, done, failed)
 
     def apply_pending_order(self) -> None:
+        if not self._confirm_create_order_file():
+            return
         if self._guard(self.session.apply_pending_order, "ErrorSavingModOrder"):
             self.status(tr("StatusOrderApplied"))
         self.refresh_view()
@@ -1147,9 +1349,10 @@ class MainWindow(QMainWindow):
         if order.is_file():
             self._folder_watcher.addPath(str(order))
 
-    def _mods_folder_changed(self, _path: str) -> None:
+    def _mods_folder_changed(self, path: str) -> None:
         if self.session.disk_writes_suppressed or self.tasks.busy:
             return
+        self._last_watched_change = path
         self._folder_reload_timer.start()
 
     def _reload_after_folder_change(self) -> None:
@@ -1158,7 +1361,11 @@ class MainWindow(QMainWindow):
         if self.session.order_dirty:
             self.status(tr("StatusExternalChangesWhileDirty"))
             return
-        self.status(tr("StatusExternalModsChanged"))
+        changed = Path(self._last_watched_change).name.casefold()
+        if changed in {"mod_order.txt", "mod_order_backup.txt"}:
+            self.status(tr("StatusExternalOrderChanged"))
+        else:
+            self.status(tr("StatusExternalModsChanged"))
         self.reload()
 
     def open_mods_folder(self) -> None:
@@ -1227,7 +1434,14 @@ class MainWindow(QMainWindow):
 
     def _mod_double_clicked(self, index: QModelIndex) -> None:
         mod = self.model.mod_at(index.row()) if index.isValid() else None
-        if mod is not None and mod.path is not None:
+        if mod is None:
+            return
+        action = self.settings.double_click_action
+        if action == "note":
+            self.change_note(mod)
+        elif action == "details":
+            self._show_details(mod)
+        elif mod.path is not None:
             self._open(mod.path)
 
     def apply_launch_preset(self, args: str, dev_mode: bool) -> None:
@@ -1240,28 +1454,48 @@ class MainWindow(QMainWindow):
         self.status(tr("StatusLaunchPresetApplied", args or tr("LaunchPresetVanilla")))
 
     # ================================================================== profiles
+    def _revert_profile_combo(self) -> None:
+        self._updating = True
+        self._refresh_profiles_combo()
+        self._updating = False
+
+    def _confirm_create_order_file(self) -> bool:
+        if self.session.game_order_file_exists():
+            return True
+        return dialogs.confirm(self, tr("MissingModOrderConfirm"), tr("MissingModOrderTitle"))
+
     def _profile_selected(self, index: int) -> None:
         if self._updating or index < 0:
             return
         name = self.profile_combo.itemText(index)
         if not name or name == self.session.selected_profile:
             return
+        write_game = True
         profile = self.session.profile_store.load(self.session.game, name) if self.session.game else None
         if profile is not None:
             summary = prof.describe_switch(self.session.mods, profile)
-            if summary and not dialogs.confirm(
-                self, tr("ProfileSwitchConfirm", name, summary), tr("ProfileSwitchTitle")
-            ):
-                self._updating = True
-                self._refresh_profiles_combo()
-                self._updating = False
-                return
-        self._guard(lambda: self.session.apply_profile(name), "ErrorLoadingProfile")
+            if summary:
+                choice = dialogs.ask_profile_switch(self, tr("ProfileSwitchConfirm", name, summary))
+                if choice is None:
+                    self._revert_profile_combo()
+                    return
+                write_game = choice == "apply"
+        if write_game and not self._confirm_create_order_file():
+            self._revert_profile_combo()
+            return
+        self._guard(
+            lambda: self.session.apply_profile(name, write_game_order=write_game),
+            "ErrorLoadingProfile",
+        )
         self.refresh_view()
 
     def create_profile(self) -> None:
         name = dialogs.ask_text(self, tr("CreateProfileText"), tr("EnterProfileName"))
-        if name and self._guard(lambda: self.session.create_profile(name), "ErrorCreatingProfile"):
+        if not name:
+            return
+        if not self._confirm_create_order_file():
+            return
+        if self._guard(lambda: self.session.create_profile(name), "ErrorCreatingProfile"):
             self.refresh_view()
 
     def duplicate_profile(self) -> None:
@@ -1288,12 +1522,62 @@ class MainWindow(QMainWindow):
             self.session.load_profiles()
             next_profile = self.session.initial_profile_name()
         if next_profile:
-            self._guard(lambda: self.session.apply_profile(next_profile), "ErrorLoadingProfile")
+            self._guard(
+                lambda: self.session.apply_profile(next_profile, write_game_order=False),
+                "ErrorLoadingProfile",
+            )
         self.refresh_view()
 
     def save_profile(self) -> None:
+        if not self._confirm_create_order_file():
+            return
         if self._guard(self.session.save_profile, "ErrorSavingProfile"):
             self.status(tr("InfoModOrderSaved", self.session.selected_profile or ""))
+
+    def sync_profile_from_order(self) -> None:
+        if not self.session.selected_profile:
+            return
+        if not dialogs.confirm(self, tr("SyncProfileFromOrderConfirm"), tr("SyncProfileFromOrderText")):
+            return
+        if self._guard(self.session.sync_profile_from_game_order, "ErrorSavingProfile"):
+            self.status(tr("StatusProfileSyncedFromOrder", self.session.selected_profile or ""))
+            self.refresh_view()
+
+    def export_profile(self) -> None:
+        name = self.session.selected_profile
+        if not name:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            tr("ExportProfileText"),
+            f"{name}.zip",
+            "Profile zip (*.zip);;All files (*.*)",
+        )
+        if not path:
+            return
+        result: list[Path] = []
+        if self._guard(lambda: result.append(self.session.export_profile(Path(path))), "ErrorSavingProfile"):
+            self.status(tr("StatusProfileExported", str(result[0]) if result else path))
+
+    def import_profile(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("ImportProfileText"), "", "Profile zip (*.zip);;All files (*.*)"
+        )
+        if not path:
+            return
+        suggested = Path(path).stem
+        name = dialogs.ask_text(self, tr("ImportProfileText"), tr("EnterProfileName"), suggested)
+        if not name:
+            return
+        imported: list[ModProfile] = []
+        if self._guard(
+            lambda: imported.append(self.session.import_profile(Path(path), name)),
+            "ErrorCreatingProfile",
+        ):
+            profile = imported[0] if imported else None
+            if profile is not None:
+                self.status(tr("StatusProfileImported", profile.profile_name))
+                self.refresh_view()
 
     # ================================================================== categories
     def manage_categories(self) -> None:
@@ -1324,9 +1608,10 @@ class MainWindow(QMainWindow):
         self.refresh_view()
 
     def _compact_toggled(self, checked: bool) -> None:
-        if self._updating or checked == self.settings.compact_mod_list:
+        density = "compact" if checked else "comfortable"
+        if self._updating or density == self.settings.ui_density:
             return
-        self.settings.compact_mod_list = checked
+        self.settings.set_density(density)
         self.session.save_settings()
         self.refresh_view()
 
@@ -1412,9 +1697,9 @@ class MainWindow(QMainWindow):
             self._mod_menu(mod).exec(self.list_view.viewport().mapToGlobal(pos))
 
     def _mod_menu(self, mod: Mod) -> RoundedMenu:
-        menu = RoundedMenu("", self)
         selected = self.selected_mods()
         if len(selected) > 1 and mod in selected:
+            menu = RoundedMenu("", self)
             enable = menu.addAction(tr("ContextMenuEnableSelected", len(selected)))
             enable.triggered.connect(lambda: self.set_selected_enabled(selected, True))
             disable = menu.addAction(tr("ContextMenuDisableSelected", len(selected)))
@@ -1429,66 +1714,136 @@ class MainWindow(QMainWindow):
                 )
             clear = menu.addAction(tr("ContextMenuClearCategory"))
             clear.triggered.connect(lambda: self.set_selected_category(selected, None))
+            details = menu.addAction(tr("ModDetailsTitle"))
+            details.triggered.connect(lambda: self._show_details(mod))
             return menu
-        allowed = self._workshop_allowed(mod)
-        local = not mod.is_workshop_mod
 
-        def add(key: str, slot: Callable[[], None], enabled: bool = True) -> QAction:
-            action = menu.addAction(tr(key))
-            action.triggered.connect(slot)
-            action.setEnabled(enabled)
-            return action
+        def remember(action_id: str) -> None:
+            remember_action(self.settings, action_id)
+            self._save_settings()
 
-        add("ContextMenuChangeModName", lambda: self.rename_mod(mod))
-        add("ContextMenuChangeNote", lambda: self.change_note(mod))
-        add("ContextMenuOverrideVersion", lambda: self.override_version(mod), allowed)
-        add("ContextMenuChangeModNumber", lambda: self.change_mod_number(mod), allowed)
-        menu.addSeparator()
-        add("ContextMenuAssignCategory", lambda: self.assign_category(mod))
-        category_menu = menu.add_submenu(tr("ContextMenuSetCategory"))
-        category_menu.setEnabled(bool(self.session.categories))
-        for category in self.session.categories:
-            action = category_menu.addAction(category.name)
-            action.setCheckable(True)
-            action.setChecked(category.id == mod.category_id)
-            action.triggered.connect(lambda _=False, c=category.id: self.set_category(mod, c))
-        add("ContextMenuClearCategory", lambda: self.set_category(mod, None), mod.has_category)
-        highlight_menu = menu.add_submenu(tr("ContextMenuSetHighlightColor"))
-        dark = self.settings.is_dark_mode
-        for preset_name, color in PRESETS.items():
-            action = highlight_menu.addAction(
-                swatch(color.for_theme(dark), current_palette().separator),
-                tr(f"Highlight{preset_name.capitalize()}"),
-            )
-            action.triggered.connect(lambda _=False, c=color: self._set_highlight(mod, c))
-        add("ContextMenuRemoveHighlight", lambda: self._set_highlight(mod, None), mod.highlight is not None)
-        add("ContextMenuToggleSeparator", lambda: self._toggle_separator(mod), local)
-        ignore = add("ContextMenuIgnoreConflicts", lambda: self._toggle_ignore(mod))
-        ignore.setCheckable(True)
-        ignore.setChecked(mod.ignored_in_conflict_detector)
-        menu.addSeparator()
-        checks = add("ContextMenuToggleUpdateCheck", lambda: self._toggle_update_checks(mod), allowed)
-        checks.setCheckable(True)
-        checks.setChecked(mod.update_checks_enabled)
-        add("ContextMenuCheckForUpdate", lambda: self.check_mod_update(mod), allowed)
-        add("ContextMenuEndorseMod", lambda: self.endorse(mod), allowed)
-        add("ContextMenuVisitWebsite", lambda: self.visit_website(mod), allowed)
-        menu.addSeparator()
-        reorder = self.reorder_allowed
-        add("ContextMenuMoveToTop", lambda: self.move_mod(mod, 0), reorder)
-        add("ContextMenuMoveToBottom", lambda: self.move_mod(mod, len(self.visible()) - 1), reorder)
-        add("ContextMenuMoveToPosition", lambda: self.move_to_position(mod), reorder)
-        menu.addSeparator()
-        add("UpdateManifestText", lambda: self.update_manifests([mod]), local)
-        add("ToolTipOpenFolder", lambda: self._row_action("folder", mod, QPoint()), mod.path is not None)
-        add("ContextMenuCopyFolderName", lambda: self._copy_text(mod.id))
-        add(
-            "ContextMenuCopyPath",
-            lambda: self._copy_text(str(mod.path) if mod.path else ""),
-            mod.path is not None,
+        handlers = {
+            "rename": lambda: self.rename_mod(mod),
+            "note": lambda: self.change_note(mod),
+            "version": lambda: self.override_version(mod),
+            "mod_number": lambda: self.change_mod_number(mod),
+            "category_dialog": lambda: self.assign_category(mod),
+            "clear_category": lambda: self.set_category(mod, None),
+            "set_category": lambda cid: self.set_category(mod, cid),
+            "set_highlight": lambda color: self._set_highlight(mod, color),
+            "separator": lambda: self._toggle_separator(mod),
+            "ignore_conflicts": lambda: self._toggle_ignore(mod),
+            "disable_losers": lambda: self._disable_conflict_losers(mod),
+            "update_now": lambda: self.update_mod(mod),
+            "update_check": lambda: self._toggle_update_checks(mod),
+            "check_update": lambda: self.check_mod_update(mod),
+            "endorse": lambda: self.endorse(mod),
+            "website": lambda: self.visit_website(mod),
+            "move_top": lambda: self.move_mod(mod, 0),
+            "move_bottom": lambda: self.move_mod(mod, len(self.visible()) - 1),
+            "move_pos": lambda: self.move_to_position(mod),
+            "manifest": lambda: self.update_manifests([mod]),
+            "folder": lambda: self._row_action("folder", mod, QPoint()),
+            "copy_name": lambda: self._copy_text(mod.id),
+            "copy_path": lambda: self._copy_text(str(mod.path) if mod.path else ""),
+            "delete": lambda: self.delete_mod(mod),
+            "toggle_pin": lambda aid, checked: self._toggle_menu_pin(aid, checked),
+        }
+        return build_mod_menu(
+            self,
+            mod,
+            settings=self.settings,
+            categories=list(self.session.categories),
+            workshop_allowed=self._workshop_allowed(mod),
+            local=not mod.is_workshop_mod,
+            reorder_allowed=self.reorder_allowed,
+            in_conflict=any(mod.id in g.mod_ids for g in self.session.conflicts),
+            handlers=handlers,
+            on_action=remember,
         )
-        add("ToolTipDeleteMod", lambda: self.delete_mod(mod), local)
-        return menu
+
+    def _toggle_menu_pin(self, action_id: str, pinned: bool) -> None:
+        toggle_pin(self.settings, action_id, pinned)
+        self._save_settings()
+
+    def _disable_conflict_losers(self, mod: Mod) -> None:
+        self._conflict_action("disable_losers", mod.id)
+        self.refresh_view()
+
+    def _selection_changed(self, *_args: object) -> None:
+        self._refresh_bulk_bar()
+        if self.settings.details_panel_visible:
+            self.details_panel.set_mod(self._selected_mod())
+
+    def _refresh_bulk_bar(self) -> None:
+        selected = self.selected_mods()
+        multi = len(selected) > 1
+        self.bulk_bar.setVisible(multi)
+        if multi:
+            self.bulk_label.setText(tr("BulkBarSelected", len(selected)))
+            self.bulk_enable.setText(tr("ContextMenuEnableSelected", len(selected)))
+            self.bulk_disable.setText(tr("ContextMenuDisableSelected", len(selected)))
+
+    def _show_details(self, mod: Mod) -> None:
+        self.settings.details_panel_visible = True
+        self.details_panel.setVisible(True)
+        self.details_panel.set_mod(mod)
+        self._save_settings()
+
+    def _show_details_for_selection(self) -> None:
+        mod = self._selected_mod()
+        if mod is not None:
+            self._show_details(mod)
+
+    def _hide_details_panel(self) -> None:
+        self.settings.details_panel_visible = False
+        self.details_panel.setVisible(False)
+        self._save_settings()
+
+    def save_profile_template(self) -> None:
+        name = dialogs.ask_text(self, tr("SaveProfileTemplateText"), tr("EnterProfileName"))
+        if not name:
+            return
+        renumber(self.session.mods)
+        template = {
+            "name": name.strip(),
+            "active_mods": [m.id for m in self.session.mods if m.is_enabled],
+            "load_order": [m.id for m in self.session.mods],
+        }
+        templates = [t for t in self.settings.profile_templates if t.get("name") != template["name"]]
+        templates.append(template)
+        self.settings.profile_templates = templates
+        self._save_settings()
+        self.status(tr("StatusProfileTemplateSaved", template["name"]))
+
+    def apply_profile_template(self) -> None:
+        templates = list(self.settings.profile_templates)
+        if not templates:
+            dialogs.info(self, tr("ProfileTemplatesEmpty"))
+            return
+        names = [str(t.get("name", "")) for t in templates]
+        choice = dialogs.ask_text(self, tr("ApplyProfileTemplateText"), tr("EnterProfileName"), names[0])
+        if not choice:
+            return
+        template = next((t for t in templates if str(t.get("name", "")) == choice.strip()), None)
+        if template is None:
+            dialogs.warn(self, tr("ProfileTemplateMissing", choice))
+            return
+        active = {str(x) for x in template.get("active_mods", [])}
+        order = [str(x) for x in template.get("load_order", [])]
+
+        def apply() -> None:
+            self.session.reorder(order)
+            enable = [m for m in self.session.mods if m.id in active and not m.is_enabled]
+            disable = [m for m in self.session.mods if m.id not in active and m.is_enabled]
+            if enable:
+                self.session.set_enabled_many(enable, True)
+            if disable:
+                self.session.set_enabled_many(disable, False)
+
+        if self._guard(apply):
+            self.refresh_view()
+            self.status(tr("StatusProfileTemplateApplied", choice.strip()))
 
     def _copy_text(self, text: str) -> None:
         if not text:
@@ -1576,7 +1931,7 @@ class MainWindow(QMainWindow):
         version = self._ensure_game_version()
         if version is None:
             return
-        if dialogs.confirm(self, tr("UpdateAllManifestsMessage", version)):
+        if self._confirm(tr("UpdateAllManifestsMessage", version)):
             self.update_manifests(list(self.session.mods), version)
 
     def _ensure_game_version(self) -> str | None:
@@ -1900,15 +2255,16 @@ class MainWindow(QMainWindow):
     def _refresh_conflict_button(self) -> None:
         count = len(self.session.conflicts)
         scanning = self._scan_cancel is not None
-        self.conflicts_button.setEnabled(count > 0 and not scanning)
-        self.conflicts_button.setToolTip(
-            tr("ConflictsDetected", count) if count else tr("ConflictCheckerEmpty")
-        )
+        self.conflicts_button.setEnabled(self.session.install is not None and not scanning)
+        if scanning:
+            self.conflicts_button.setToolTip(tr("ConflictScanInProgress"))
+        elif count:
+            self.conflicts_button.setToolTip(tr("ConflictsDetected", count))
+        else:
+            self.conflicts_button.setToolTip(tr("ConflictCheckerScanTooltip"))
 
     def show_conflicts(self) -> None:
-        if not self.session.conflicts:
-            self.status(tr("ConflictCheckerEmpty"))
-            return
+        """Scan (or re-scan) then open the dialog — works even before auto-scan finishes."""
         self.scan_conflicts(then_show=True)
 
     def _conflict_action(self, action: str, mod_id: str) -> tuple[list[ConflictGroup], list[Mod]]:
@@ -2057,7 +2413,7 @@ class MainWindow(QMainWindow):
             return
         logged_in = self.ctx.nexus.is_logged_in
         message = tr("EndorsePromptLoggedIn" if logged_in else "EndorsePromptBrowser")
-        if not dialogs.confirm(self, message, tr("EndorsePromptTitle")):
+        if not self._confirm(message, tr("EndorsePromptTitle")):
             return
         page = manager_page(game)
         if not logged_in:
@@ -2118,16 +2474,34 @@ class MainWindow(QMainWindow):
         self.status(tr("UpdateCheckInProgress"))
 
         def done(summary: UpdateCheckSummary) -> None:
-            self.refresh_view()
             if summary.rate_limited:
+                self.refresh_view()
                 self.status(tr("UpdatesCheckRateLimited"))
+                return
+            count = len(summary.updates)
+            if count:
+                self._show_updates_filter()
             else:
-                count = len(summary.updates)
-                self.status(tr("ModUpdatesAvailable", count))
-                if count and self.settings.enable_update_notifications:
-                    self._notify_updates(count)
+                self.refresh_view()
+            self.status(tr("ModUpdatesAvailable", count))
+            if count and self.settings.enable_update_notifications:
+                self._notify_updates(count)
 
         self.tasks.run(self.session.check_all_updates, done, lambda e: self._task_failed(e), serial=False)
+
+    def _show_updates_filter(self) -> None:
+        """Focus the mod list on mods that have an update ready."""
+        self._show_from_tray()
+        index = self.quick_filter_combo.findData(QuickFilter.UPDATES)
+        if index < 0:
+            self.quick_filter = QuickFilter.UPDATES
+            self.refresh_view()
+            return
+        if self.quick_filter_combo.currentIndex() != index:
+            self.quick_filter_combo.setCurrentIndex(index)
+        else:
+            self.quick_filter = QuickFilter.UPDATES
+            self.refresh_view()
 
     def check_mod_update(self, mod: Mod) -> None:
         if not self._require_nexus(mod):
@@ -2158,8 +2532,8 @@ class MainWindow(QMainWindow):
         if not self.ctx.nexus.is_premium or mod.is_workshop_mod:
             self._open_url(mod_files_page_url(game.nexus_domain, mod.mod_number))
             return
-        if not dialogs.confirm(
-            self, tr("UpdateAvailableMessage", mod.latest_version or "?"), tr("ConfirmUpdateTitle")
+        if not self._confirm(
+            tr("UpdateAvailableMessage", mod.latest_version or "?"), tr("ConfirmUpdateTitle")
         ):
             return
         self.status(tr("UpdateInstalling"))
@@ -2177,6 +2551,7 @@ class MainWindow(QMainWindow):
         def done(_: object) -> None:
             self.status_progress.hide()
             self.status(tr("UpdateInstalledSuccess", mod.name))
+            self.refresh_view()
 
         def failed(exc: BaseException) -> None:
             self.status_progress.hide()
@@ -2189,6 +2564,12 @@ class MainWindow(QMainWindow):
                 dialogs.error(self, f"{tr('UpdateInstallFailed')}\n\n{exc}")
 
         self.tasks.run(work, done, failed, progress)
+
+    def _confirm(self, message: str, title: str | None = None, *, critical: bool = False) -> bool:
+        """Confirm unless Quiet Mode skips non-critical prompts."""
+        if self.settings.quiet_mode and not critical:
+            return True
+        return dialogs.confirm(self, message, title)
 
     def endorse(self, mod: Mod) -> None:
         game = self.session.game
@@ -2223,6 +2604,9 @@ class MainWindow(QMainWindow):
             language_changed=self._language_changed,
             view_changed=self.refresh_view,
             open_backups=self._open_backups,
+            open_safety=self._open_safety,
+            hotkeys_changed=self._rebuild_shortcuts,
+            presets_changed=self._rebuild_preset_menu,
         )
         SettingsDialog(self, self.settings, self.session.installs, hooks).exec()
         self.dev_mode_toggle.blockSignals(True)
@@ -2231,7 +2615,70 @@ class MainWindow(QMainWindow):
         if self.session.game is not None:
             self.settings.set_launch_via_store_for(self.session.game, self.settings.launch_via_store)
         self._sync_store_launch_toggle()
+        self._rebuild_shortcuts()
+        self._rebuild_preset_menu()
         self.refresh_view()
+
+    def _rebuild_shortcuts(self) -> None:
+        for shortcut in self._shortcuts:
+            shortcut.setParent(None)
+        self._shortcuts.clear()
+
+        def bind(sequence: str, slot: Callable[[], None], fallback: str) -> None:
+            key = QKeySequence(sequence) if sequence else QKeySequence(fallback)
+            if key.isEmpty():
+                key = QKeySequence(fallback)
+            shortcut = QShortcut(key, self)
+            shortcut.activated.connect(slot)
+            self._shortcuts.append(shortcut)
+
+        bind(self.settings.hotkey_apply, self.apply_pending_order, "Ctrl+S")
+        bind(self.settings.hotkey_revert, self.revert_pending_order, "Ctrl+Z")
+        bind(self.settings.hotkey_settings, self.open_settings, "Ctrl+,")
+        self.settings_action.setShortcut(QKeySequence(self.settings.hotkey_settings or "Ctrl+,"))
+
+    def _rebuild_preset_menu(self) -> None:
+        if not hasattr(self, "preset_button"):
+            return
+        menu = RoundedMenu("", self.preset_button)
+        for preset in self.settings.ensure_launch_presets():
+            name = str(preset.get("name", ""))
+            args = str(preset.get("args", ""))
+            dev = bool(preset.get("dev_mode", False))
+            menu.addAction(name, lambda a=args, d=dev: self.apply_launch_preset(a, d))
+        self.preset_button.setMenu(menu)
+
+    def _choose_profile_color(self) -> None:
+        name = self.session.selected_profile
+        if not name or self.session.game is None:
+            return
+        menu = RoundedMenu("", self)
+        clear = menu.addAction(tr("ProfileColorClear"))
+        clear.triggered.connect(lambda: self._set_profile_color(None))
+        menu.addSeparator()
+        for color in PROFILE_BADGE_COLORS:
+            action = menu.addAction(color)
+            action.triggered.connect(lambda _=False, c=color: self._set_profile_color(c))
+        menu.exec(self.profile_badge.mapToGlobal(self.profile_badge.rect().bottomLeft()))
+
+    def _set_profile_color(self, color: str | None) -> None:
+        name = self.session.selected_profile
+        if not name or self.session.game is None:
+            return
+        profile = self.session.profile_store.load(self.session.game, name)
+        if profile is None:
+            return
+        if color:
+            profile.extra["BadgeColor"] = color
+        else:
+            profile.extra.pop("BadgeColor", None)
+        self.session.profile_store.save(self.session.game, profile)
+        self._refresh_profile_badge()
+
+    def _open_safety(self) -> None:
+        path = self.ctx.paths.safety_dir
+        path.mkdir(parents=True, exist_ok=True)
+        self._open(path)
 
     def _open_backups(self) -> None:
         if self.session.install is None:
@@ -2295,7 +2742,16 @@ class MainWindow(QMainWindow):
         menu.addAction(tr("SettingsClose"), self.close)
         tray.setContextMenu(menu)
         tray.activated.connect(self._tray_activated)
+        tray.messageClicked.connect(self._tray_message_clicked)
         self.tray = tray
+
+    def _tray_message_clicked(self) -> None:
+        action = self._tray_message_action
+        self._tray_message_action = None
+        if action is not None:
+            action()
+        else:
+            self._show_from_tray()
 
     def _tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (
@@ -2330,6 +2786,7 @@ class MainWindow(QMainWindow):
         was_visible = tray.isVisible()
         if not was_visible:
             tray.show()
+        self._tray_message_action = self._show_updates_filter
         tray.showMessage(
             tr("NotificationModUpdatesTitle"),
             tr("ModUpdatesAvailable", count),

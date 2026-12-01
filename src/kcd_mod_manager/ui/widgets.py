@@ -245,6 +245,8 @@ class Pill(QWidget):
         super().__init__(parent)
         self._text = text
         self.variant = variant
+        self._custom_bg: str | None = None
+        self._custom_fg: str | None = None
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         if variant == "premium":
             glow = QGraphicsDropShadowEffect(self)
@@ -252,6 +254,11 @@ class Pill(QWidget):
             glow.setBlurRadius(10)
             glow.setOffset(0, 0)
             self.setGraphicsEffect(glow)
+
+    def set_custom_colors(self, background: str | None, foreground: str | None = "#FFFFFF") -> None:
+        self._custom_bg = background
+        self._custom_fg = foreground if background else None
+        self.update()
 
     def text(self) -> str:
         return self._text
@@ -278,6 +285,8 @@ class Pill(QWidget):
         return self.sizeHint()
 
     def colors(self, p: Palette) -> tuple[str, str, str | None]:
+        if self._custom_bg:
+            return self._custom_bg, self._custom_fg or "#FFFFFF", None
         if self.variant == "success":
             return p.success, "#FFFFFF" if p.success == "#107C10" else "#0F2E1C", None
         if self.variant == "warning":

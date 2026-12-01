@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication
@@ -224,6 +224,15 @@ QPushButton#primary:pressed, QToolButton#primary:pressed {{ background-color: {p
 QPushButton#primary:disabled, QToolButton#primary:disabled {{
     background-color: {p.button_disabled}; border-color: {p.button_disabled_border}; color: {p.text_disabled};
 }}
+QPushButton#primaryCompact {{
+    background-color: {p.primary}; color: #FFFFFF; border: 1px solid {p.primary};
+    font-size: 12px; font-weight: 600; min-height: 18px; max-height: 28px; padding: 4px 10px; text-align: center;
+}}
+QPushButton#primaryCompact:hover {{ background-color: {p.primary_hover}; border-color: {p.primary_hover}; }}
+QPushButton#primaryCompact:pressed {{ background-color: {p.primary_pressed}; border-color: {p.primary_pressed}; }}
+QPushButton#primaryCompact:disabled {{
+    background-color: {p.button_disabled}; border-color: {p.button_disabled_border}; color: {p.text_disabled};
+}}
 QPushButton#dialogPrimary {{
     background-color: {p.primary}; color: #FFFFFF; border: 1px solid {p.primary}; font-weight: 600;
 }}
@@ -377,19 +386,51 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
 """
 
 
-def app_font() -> QFont:
+def app_font(scale: float = 1.0) -> QFont:
     font = QFont()
     font.setFamilies(FONT_FAMILIES)
-    font.setPointSizeF(9.5)
+    font.setPointSizeF(9.5 * max(0.8, min(scale, 1.5)))
     font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     return font
 
 
-def apply_theme(app: QApplication, dark: bool) -> Palette:
-    p = palette_for(dark)
+def _accent_variants(accent: str) -> tuple[str, str, str]:
+    base = QColor(accent)
+    if not base.isValid():
+        return accent, accent, accent
+    hover = QColor(base)
+    hover = hover.lighter(110) if base.lightness() < 128 else hover.darker(108)
+    pressed = QColor(base)
+    pressed = pressed.darker(125) if base.lightness() >= 128 else pressed.lighter(115)
+    return base.name(), hover.name(), pressed.name()
+
+
+def with_accent(palette: Palette, accent: str | None) -> Palette:
+    if not accent:
+        return palette
+    primary, hover, pressed = _accent_variants(accent)
+    return replace(
+        palette,
+        primary=primary,
+        primary_hover=hover,
+        primary_pressed=pressed,
+        accent=primary,
+        accent_text=primary,
+        scroll_thumb_pressed=primary,
+    )
+
+
+def apply_theme(
+    app: QApplication,
+    dark: bool,
+    *,
+    accent: str | None = None,
+    font_scale: float = 1.0,
+) -> Palette:
+    p = with_accent(palette_for(dark), accent)
     app.setStyle("Fusion")
     app.setProperty("kcdmmDark", dark)
-    app.setFont(app_font())
+    app.setFont(app_font(font_scale))
     qpal = QPalette()
     qpal.setColor(QPalette.ColorRole.Window, QColor(p.window))
     qpal.setColor(QPalette.ColorRole.WindowText, QColor(p.text))

@@ -92,7 +92,7 @@ def build_context(
         profiles=ProfileStore(paths.profiles_dir),
         categories=CategoryStore(paths.categories_file),
         user_data=UserModDataRepository(paths.user_mod_data_file),
-        scanner=ConflictScanner(),
+        scanner=ConflictScanner(paths.cache_dir / "pak_entries.json"),
         detector=GameDetector(),
         nexus=nexus_client,
     )

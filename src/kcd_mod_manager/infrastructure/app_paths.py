@@ -73,3 +73,5 @@ class AppPaths:
 
     def ensure(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.logs_dir.mkdir(parents=True, exist_ok=True)

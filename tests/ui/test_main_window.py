@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from pytestqt.qtbot import QtBot
 
 from kcd_mod_manager import __version__
+from kcd_mod_manager.application.setup_guide import mark_setup_complete
 from kcd_mod_manager.bootstrap import AppContext, build_context
 from kcd_mod_manager.domain.models import GameType
 from kcd_mod_manager.i18n import tr
@@ -32,6 +33,10 @@ def ctx(paths: AppPaths, game_root: Path) -> AppContext:
     context = build_context(paths, credentials=MemoryCredentialStore())
     context.session.detector = GameDetector(lambda: [], lambda: [], lambda _g: [])
     context.settings.set_game_path(GameType.KCD2, str(game_root))
+    context.settings.tip_of_day_enabled = False
+    mark_setup_complete(context.settings, __version__)
+    context.first_run = False
+    context.session.save_settings()
     return context
 
 
@@ -51,6 +56,11 @@ def no_dialogs(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         "ask_unsaved_order",
         lambda _p, message: shown.append(f"unsaved:{message}") or "discard",
     )
+    monkeypatch.setattr(
+        dialogs,
+        "ask_profile_switch",
+        lambda _p, message: shown.append(f"profile:{message}") or "apply",
+    )
     return shown
 
 
@@ -64,10 +74,14 @@ def window(qtbot: QtBot, ctx: AppContext, game_root: Path, no_dialogs: list[str]
     make_mod(mods, "alpha", paks={"data/a.pak": {"Libs/Shared.xml": b"1"}})
     make_mod(mods, "beta", paks={"data/b.pak": {"libs/shared.xml": b"2"}})
     make_mod(mods, "gamma")
+    (mods / MOD_ORDER_FILE).write_text("alpha\nbeta\ngamma\n", encoding="utf-8")
     w = MainWindow(ctx, online=False)
     qtbot.addWidget(w)
     assert w.start()
     wait_idle(qtbot, w)
+    # Auto-scan is deferred in production; run a sync scan so conflict UI tests are stable.
+    w.session.scan_conflicts()
+    w.refresh_view()
     yield w
     if w.session.order_dirty:
         w.session.revert_pending_order()
@@ -94,11 +108,24 @@ def test_startup_loads_mods_profile_and_conflicts(window: MainWindow, game_root:
     window.list_view.viewport().grab()  # exercises the delegate painting
 
 
-def test_conflicts_button_only_shown_with_conflicts(window: MainWindow) -> None:
+def test_quiet_mode_skips_non_critical_confirm(window: MainWindow, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        dialogs, "confirm", lambda *_a, **_k: calls.append("confirm") or False
+    )
+    window.settings.quiet_mode = True
+    assert window._confirm("routine") is True
+    assert calls == []
+    assert window._confirm("critical", critical=True) is False
+    assert calls == ["confirm"]
+
+
+def test_conflicts_button_stays_usable_without_results(window: MainWindow) -> None:
     window.session.conflicts = []
     window.refresh_view()
     assert not window.conflict_badge.isVisibleTo(window)
     assert window.conflicts_button.isVisibleTo(window)
+    assert window.conflicts_button.isEnabled()
     window.session.create_category("Gameplay")
     window.refresh_view()
     assert window.category_row.isVisibleTo(window)
@@ -153,8 +180,12 @@ def test_quick_filter_and_profile_badge(window: MainWindow) -> None:
     assert {m.id for m in window.model.mods} == {"alpha", "beta"}
     assert not window.reorder_allowed
     window.session.mods[0].has_update = True
-    window.quick_filter_combo.setCurrentIndex(2)  # updates
+    window.quick_filter_combo.setCurrentIndex(3)  # updates
+    assert window.quick_filter.value == "updates"
     assert [m.id for m in window.model.mods] == ["alpha"]
+    window.refresh_view()
+    assert window.updates_badge.isVisibleTo(window)
+    assert window.updates_badge.text() == "1"
     window.quick_filter_combo.setCurrentIndex(0)
 
 
@@ -188,16 +219,34 @@ def test_install_archive_and_delete(
     assert all(m.id != "cool_mod" for m in window.session.mods)
 
 
+def _menu_actions(menu) -> dict[str, object]:  # type: ignore[no-untyped-def]
+    found: dict[str, object] = {}
+    skip = {tr("ContextMenuConfigurePins")}
+
+    def walk(node) -> None:  # type: ignore[no-untyped-def]
+        for action in node.actions():
+            text = action.text()
+            child = action.menu()
+            if child is not None:
+                if text not in skip:
+                    walk(child)
+                continue
+            if text:
+                found[text] = action
+
+    walk(menu)
+    return found
+
+
 def test_workshop_mods_are_protected(window: MainWindow) -> None:
     mod = window.session.mods[0]
     mod.is_workshop_mod = True
     assert not window._button_enabled(mod, "delete")
-    menu = window._mod_menu(mod)
-    actions = {a.text(): a for a in menu.actions()}
+    actions = _menu_actions(window._mod_menu(mod))
     assert not actions["Visit website"].isEnabled()
     assert not actions["Delete Mod"].isEnabled()
     window.settings.allow_workshop_mod_actions = True
-    actions = {a.text(): a for a in window._mod_menu(mod).actions()}
+    actions = _menu_actions(window._mod_menu(mod))
     assert actions["Visit website"].isEnabled()
     assert not actions["Delete Mod"].isEnabled()
     window.delete_mod(mod)
@@ -242,12 +291,12 @@ def test_settings_dialog_applies_changes(qtbot: QtBot, window: MainWindow, game_
 def test_settings_pages_navigate(qtbot: QtBot, window: MainWindow) -> None:
     dialog = SettingsDialog(window, window.settings, window.session.installs, hooks=window_hooks(window))
     qtbot.addWidget(dialog)
-    assert len(dialog.page_titles()) == len(SettingsDialog.PAGES) == 6
+    assert len(dialog.page_titles()) == len(SettingsDialog.PAGES) == 7
     dialog.show_page("backups")
-    assert dialog.pages.currentIndex() == 5
+    assert dialog.pages.currentIndex() == 6
     dialog.nav.setCurrentRow(1)
     assert dialog.pages.currentIndex() == 1
-    assert set(dialog.toggles) >= {"is_dark_mode", "mod_order_enabled", "create_backup"}
+    assert set(dialog.toggles) >= {"is_dark_mode", "mod_order_enabled", "create_backup", "quiet_mode"}
     dialog.grab()
 
 
@@ -387,14 +436,6 @@ def test_empty_conflict_dialog_does_not_crash(window: MainWindow) -> None:
     dialog = ConflictDialog(window, [], {}, set())
     assert dialog.summary_label.text() == tr("ConflictCheckerEmpty")
     dialog.close()
-
-
-def test_conflict_button_disabled_without_conflicts(window: MainWindow) -> None:
-    assert window.conflicts_button.isEnabled()
-    window.session.conflicts = []
-    window.refresh_view()
-    assert not window.conflicts_button.isEnabled()
-    assert window.conflicts_button.toolTip() == tr("ConflictCheckerEmpty")
 
 
 def test_conflict_dialog_can_disable_a_mod(window: MainWindow) -> None:

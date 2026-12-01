@@ -53,7 +53,7 @@ def renumber(mods: Sequence[Mod]) -> None:
 
 
 def _match_entry(mods: Sequence[Mod], key: str, seen: set[int]) -> Mod | None:
-    """Resolve an order-file key to a mod: folder name first, then ``Mod.id`` (legacy)."""
+    """Resolve an order-file key: folder name, then ``Mod.id``, then workshop id."""
     for mod in mods:
         if id(mod) in seen:
             continue
@@ -69,6 +69,11 @@ def _match_entry(mods: Sequence[Mod], key: str, seen: set[int]) -> Mod | None:
         if id(mod) in seen:
             continue
         if mod.id == key or mod.id.casefold() == key_cf:
+            return mod
+    for mod in mods:
+        if id(mod) in seen:
+            continue
+        if mod.workshop_id and (mod.workshop_id == key or mod.workshop_id.casefold() == key_cf):
             return mod
     return None
 

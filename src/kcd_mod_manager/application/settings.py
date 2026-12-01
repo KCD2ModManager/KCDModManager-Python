@@ -9,6 +9,29 @@ from kcd_mod_manager.domain.models import GameType
 
 SUPPORTED_LANGUAGES = ("en", "de", "fr", "zh")
 
+UI_DENSITIES = ("compact", "comfortable", "spacious")
+FONT_SCALES = (0.9, 1.0, 1.1, 1.25)
+DEFAULT_ACCENT = "#0078D4"
+DEFAULT_HOTKEY_APPLY = "Ctrl+S"
+DEFAULT_HOTKEY_REVERT = "Ctrl+Z"
+DEFAULT_HOTKEY_SETTINGS = "Ctrl+,"
+
+
+def default_launch_presets() -> list[dict[str, Any]]:
+    return [
+        {"name": "Vanilla", "args": "", "dev_mode": False},
+        {"name": "Developer (-devmode)", "args": "-devmode", "dev_mode": True},
+        {"name": "Developer + user.cfg", "args": "-devmode +exec user.cfg", "dev_mode": True},
+    ]
+
+
+def default_pinned_menu_actions() -> list[str]:
+    return ["note", "category", "folder", "delete"]
+
+
+DOUBLE_CLICK_ACTIONS = ("folder", "note", "details")
+CONFLICT_FILTER_MODES = ("all", "losers")
+
 
 @dataclass(slots=True)
 class AppSettings:
@@ -47,6 +70,39 @@ class AppSettings:
     allow_workshop_actions_warning_shown: bool = False
     conflict_detector_only_enabled_mods: bool = True
     compact_mod_list: bool = False
+    """Derived from ``ui_density`` for backward compatibility (True iff compact)."""
+    ui_density: str = "comfortable"
+    font_scale: float = 1.0
+    accent_color: str = ""
+    """Empty = theme default primary; otherwise a ``#rrggbb`` override."""
+    show_column_version: bool = True
+    show_column_category: bool = True
+    show_column_workshop: bool = True
+    show_column_note: bool = False
+    auto_scan_conflicts: bool = True
+    start_in_tray: bool = False
+    hotkey_apply: str = DEFAULT_HOTKEY_APPLY
+    hotkey_revert: str = DEFAULT_HOTKEY_REVERT
+    hotkey_settings: str = DEFAULT_HOTKEY_SETTINGS
+    launch_presets: list[dict[str, Any]] = field(default_factory=default_launch_presets)
+    tip_of_day_enabled: bool = True
+    quiet_mode: bool = False
+    """Skip non-critical confirmation dialogs (deletes, stop game, destructive order changes still ask)."""
+    tips_shown_count: int = 0
+    settings_intro_version: int = 0
+    last_seen_app_version: str = ""
+    pinned_menu_actions: list[str] = field(default_factory=default_pinned_menu_actions)
+    recent_menu_actions: list[str] = field(default_factory=list)
+    double_click_action: str = "folder"
+    """``folder``, ``note``, or ``details``."""
+    row_show_up_down: bool = True
+    row_show_delete: bool = True
+    row_show_folder: bool = True
+    conflict_filter_mode: str = "all"
+    """``all`` conflict participants or ``losers`` only (not the winning last mod)."""
+    profile_templates: list[dict[str, Any]] = field(default_factory=list)
+    """Saved enable/order snapshots: ``{name, active_mods, load_order}``."""
+    details_panel_visible: bool = False
     launch_count: int = 0
     first_launch_date: str = ""
     """ISO date of the first start, for the endorsement prompt."""
@@ -61,6 +117,26 @@ class AppSettings:
     last_used_profile_kcd2: str = ""
     imported_from_legacy: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
+
+    def sync_density_flags(self) -> None:
+        if self.ui_density not in UI_DENSITIES:
+            self.ui_density = "comfortable"
+        self.compact_mod_list = self.ui_density == "compact"
+
+    def set_density(self, density: str) -> None:
+        self.ui_density = density if density in UI_DENSITIES else "comfortable"
+        self.sync_density_flags()
+
+    def resolved_accent(self) -> str | None:
+        color = (self.accent_color or "").strip()
+        if len(color) == 7 and color.startswith("#"):
+            return color
+        return None
+
+    def ensure_launch_presets(self) -> list[dict[str, Any]]:
+        if not self.launch_presets:
+            self.launch_presets = default_launch_presets()
+        return self.launch_presets
 
     def game_path(self, game: GameType) -> str:
         return self.game_path_kcd1 if game is GameType.KCD1 else self.game_path_kcd2

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import zipfile
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -134,3 +136,37 @@ class ProfileStore:
             target = self.profile_dir(game, new_name) / PROFILE_ORDER_FILE
             target.write_bytes(source_order.read_bytes())
         return copy
+
+    def export_zip(self, game: GameType, name: str, dest: Path) -> Path:
+        directory = self.profile_dir(game, name)
+        profile_file = directory / PROFILE_FILE
+        if not profile_file.is_file():
+            raise FileNotFoundError(f"Profile '{name}' not found")
+        dest = dest if dest.suffix.lower() == ".zip" else dest.with_suffix(".zip")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.write(profile_file, PROFILE_FILE)
+            order = directory / PROFILE_ORDER_FILE
+            if order.is_file():
+                archive.write(order, PROFILE_ORDER_FILE)
+        return dest
+
+    def import_zip(self, game: GameType, archive: Path, name: str | None = None) -> ModProfile:
+        with zipfile.ZipFile(archive) as zf:
+            names = set(zf.namelist())
+            if PROFILE_FILE not in names:
+                raise ValueError("Archive is missing profile.json")
+            raw = json.loads(zf.read(PROFILE_FILE).decode("utf-8-sig"))
+            if not isinstance(raw, dict):
+                raise ValueError("profile.json is not an object")
+            fallback = name or archive.stem or "Imported"
+            profile = decode_profile(raw, fallback)
+            if name:
+                profile.profile_name = name.strip() or profile.profile_name
+            if self.exists(game, profile.profile_name):
+                raise FileExistsError(f"A profile named '{profile.profile_name}' already exists.")
+            self.save(game, profile)
+            if PROFILE_ORDER_FILE in names:
+                target = self.profile_dir(game, profile.profile_name) / PROFILE_ORDER_FILE
+                target.write_bytes(zf.read(PROFILE_ORDER_FILE))
+            return profile

@@ -198,6 +198,19 @@ def ask_unsaved_order(parent: QWidget | None, message: str) -> str | None:
     return {0: "apply", 1: "discard"}.get(dialog.clicked_index)
 
 
+def ask_profile_switch(parent: QWidget | None, message: str) -> str | None:
+    """Returns ``\"apply\"`` (write profile to game), ``\"keep\"`` (sync profile from game), or ``None``."""
+    dialog = MessageDialog(
+        parent,
+        "question",
+        tr("ProfileSwitchTitle"),
+        message,
+        ("ProfileSwitchApply", "ProfileSwitchKeepGame", "CancelButton"),
+    )
+    dialog.exec()
+    return {0: "apply", 1: "keep"}.get(dialog.clicked_index)
+
+
 class PromptDialog(QDialog):
     """Caption + single input + OK/Cancel (WPF NameInputDialog)."""
 
