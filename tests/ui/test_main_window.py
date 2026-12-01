@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QObject
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QWidget
 from pytestqt.qtbot import QtBot
 
@@ -217,8 +218,8 @@ def test_install_archive_and_delete(
     assert all(m.id != "cool_mod" for m in window.session.mods)
 
 
-def _menu_actions(menu) -> dict[str, object]:  # type: ignore[no-untyped-def]
-    found: dict[str, object] = {}
+def _menu_actions(menu) -> dict[str, QAction]:  # type: ignore[no-untyped-def]
+    found: dict[str, QAction] = {}
     skip = {tr("ContextMenuConfigurePins")}
 
     def walk(node) -> None:  # type: ignore[no-untyped-def]
