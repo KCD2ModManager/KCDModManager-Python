@@ -180,9 +180,7 @@ class ConflictScanner:
             items = items[-MAX_DISK_CACHE_ENTRIES:]
         payload = {
             "version": CACHE_VERSION,
-            "entries": {
-                f"{pak}|{mtime}|{size}": sorted(entries) for (pak, mtime, size), entries in items
-            },
+            "entries": {f"{pak}|{mtime}|{size}": sorted(entries) for (pak, mtime, size), entries in items},
         }
         try:
             path.parent.mkdir(parents=True, exist_ok=True)

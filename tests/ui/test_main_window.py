@@ -110,9 +110,7 @@ def test_startup_loads_mods_profile_and_conflicts(window: MainWindow, game_root:
 
 def test_quiet_mode_skips_non_critical_confirm(window: MainWindow, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
-    monkeypatch.setattr(
-        dialogs, "confirm", lambda *_a, **_k: calls.append("confirm") or False
-    )
+    monkeypatch.setattr(dialogs, "confirm", lambda *_a, **_k: calls.append("confirm") or False)
     window.settings.quiet_mode = True
     assert window._confirm("routine") is True
     assert calls == []
