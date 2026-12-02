@@ -109,6 +109,29 @@ def test_startup_loads_mods_profile_and_conflicts(window: MainWindow, game_root:
     window.list_view.viewport().grab()  # exercises the delegate painting
 
 
+def test_new_mod_folder_stages_order_apply(window: MainWindow, game_root: Path, qtbot: QtBot) -> None:
+    make_mod(game_root / "Mods", "delta")
+    window.reload()
+    wait_idle(qtbot, window)
+    assert window.session.order_dirty
+    assert "delta" in {m.id for m in window.session.mods}
+    # After staging, unlisted mods are renumbered so Apply can write them.
+    assert all(m.number > 0 for m in window.session.mods)
+    assert window.apply_order_button.isVisibleTo(window)
+
+
+def test_remember_game_skips_picker_when_enabled(window: MainWindow, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(window, "choose_game", lambda: calls.append("choose") or GameType.KCD1)
+    window.settings.remember_game_on_startup = True
+    window.settings.last_game = GameType.KCD2.value
+    assert window._pick_startup_game([GameType.KCD1, GameType.KCD2]) is GameType.KCD2
+    assert calls == []
+    window.settings.remember_game_on_startup = False
+    assert window._pick_startup_game([GameType.KCD1, GameType.KCD2]) is GameType.KCD1
+    assert calls == ["choose"]
+
+
 def test_quiet_mode_skips_non_critical_confirm(window: MainWindow, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
     monkeypatch.setattr(dialogs, "confirm", lambda *_a, **_k: calls.append("confirm") or False)

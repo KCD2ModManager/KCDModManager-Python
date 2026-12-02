@@ -9,6 +9,13 @@ headings, links or formatting, matching the existing changelog on the mod pages.
 
 ## [Unreleased]
 
+## [5.7.0]
+
+- Mods extracted into the Mods folder mark Apply when missing from mod_order.txt
+- Optional “Always open this game” checkbox (and Settings toggle) to skip the launch game picker
+- Folder names shown under the title (tooltip in compact mode); search and a Folder sort use them
+- Warning when the Mods folder is large and startup backup is enabled
+
 ## [5.6.0]
 
 - First-run setup wizard with recommended presets; after updates only new settings are prompted

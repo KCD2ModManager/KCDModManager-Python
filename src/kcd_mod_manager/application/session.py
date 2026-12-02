@@ -18,7 +18,7 @@ from kcd_mod_manager.application.library import InstallResult, InstallStatus, Mo
 from kcd_mod_manager.application.settings import AppSettings
 from kcd_mod_manager.domain import categories as cat
 from kcd_mod_manager.domain import profiles as prof
-from kcd_mod_manager.domain.mod_order import apply_order_entries, move_in_scope, renumber
+from kcd_mod_manager.domain.mod_order import apply_order_entries, move_in_scope, renumber, unlisted_mods
 from kcd_mod_manager.domain.models import (
     ConflictGroup,
     GameInstall,
@@ -36,7 +36,7 @@ from kcd_mod_manager.infrastructure import manifest_files as mf
 from kcd_mod_manager.infrastructure.app_paths import AppPaths
 from kcd_mod_manager.infrastructure.categories_store import CategoryStore, ModSidecar
 from kcd_mod_manager.infrastructure.conflict_scanner import ConflictScanner, ScanTarget
-from kcd_mod_manager.infrastructure.fs import files_with_suffix
+from kcd_mod_manager.infrastructure.fs import directory_size_bytes, files_with_suffix
 from kcd_mod_manager.infrastructure.game_detection import (
     EXECUTABLE_NAME,
     GameDetector,
@@ -151,16 +151,21 @@ class ManagerSession:
         self.selected_profile = None
 
     # ------------------------------------------------------------------ loading
-    def startup_maintenance(self) -> Path | None:
-        """Repair order files and create the startup backup (if enabled). Returns the backup path."""
+    def startup_maintenance(self) -> tuple[Path | None, int]:
+        """Repair order files and create the startup backup (if enabled).
+
+        Returns ``(backup_path_or_none, mods_folder_size_bytes)``.
+        """
         mods_dir = self.mods_dir
         self.order_files.consolidate(self.settings.mod_order_enabled, mods_dir)
+        size = directory_size_bytes(mods_dir) if mods_dir.is_dir() else 0
+        backup: Path | None = None
         if self.settings.backup_on_startup and self.settings.create_backup:
             try:
-                return self.library.create_backup(mods_dir, self.settings.backup_max_count)
+                backup = self.library.create_backup(mods_dir, self.settings.backup_max_count)
             except OSError as exc:
                 log.error("Startup backup failed: %s", exc)
-        return None
+        return backup, size
 
     def reload(self) -> None:
         install = self.install
@@ -171,6 +176,14 @@ class ManagerSession:
         self._merge_user_data(mods)
         self._apply_categories(mods)
         self.mods = mods
+
+    def stage_unlisted_mods(self) -> int:
+        """If any mods are missing from the order file, stage them for Apply. Returns count."""
+        missing = unlisted_mods(self.mods)
+        if not missing:
+            return 0
+        self._mark_order_dirty()
+        return len(missing)
 
     def _merge_user_data(self, mods: list[Mod]) -> None:
         entries = self.user_data.load()

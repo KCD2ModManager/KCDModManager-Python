@@ -477,6 +477,13 @@ class SettingsDialog(QDialog):
         preset_buttons.addStretch(1)
         layout.addLayout(preset_buttons)
         self._fill_presets()
+        self._toggle_row(
+            layout,
+            "remember_game_on_startup",
+            tr("RememberGameOnStartup"),
+            tr("RememberGameOnStartupDesc"),
+            "games",
+        )
         self._section(layout, tr("SettingsSectionInstallations"))
         for game in GameType:
             button = secondary_button(tr("SelectFolderButton"), "folder")

@@ -231,10 +231,12 @@ def test_update_manifest_game_version(loaded: ManagerSession) -> None:
 
 
 def test_startup_backup(loaded: ManagerSession) -> None:
-    path = loaded.startup_maintenance()
+    path, size = loaded.startup_maintenance()
     assert path is not None and (path / "alpha" / "mod.manifest").exists()
+    assert size >= 0
     loaded.settings.backup_on_startup = False
-    assert loaded.startup_maintenance() is None
+    path2, _size2 = loaded.startup_maintenance()
+    assert path2 is None
 
 
 def test_manual_install_selection(session: ManagerSession, game_root: Path) -> None:

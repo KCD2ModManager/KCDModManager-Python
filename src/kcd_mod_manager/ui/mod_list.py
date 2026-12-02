@@ -470,8 +470,13 @@ class ModDelegate(QStyledItemDelegate):
         badge_font = _font(base_font, 10)
         fm = QFontMetrics(name_font)
         subtitle_parts: list[str] = []
-        if self.show_category and mod.category_name and not self.compact:
-            subtitle_parts.append(mod.category_name)
+        # Compact rows are single-line (32px); folder/category live in the tooltip there.
+        if not self.compact:
+            folder = mod.path.name if mod.path is not None else mod.id
+            if folder and folder.casefold() != (mod.name or "").casefold():
+                subtitle_parts.append(folder)
+            if self.show_category and mod.category_name:
+                subtitle_parts.append(mod.category_name)
         if self.show_note and mod.note:
             subtitle_parts.append(mod.note)
         has_subtitle = bool(subtitle_parts)
@@ -610,6 +615,9 @@ class ModDelegate(QStyledItemDelegate):
             text = f"gameVersion: {mod.game_version or '?'}"
         if not text and lay.text.contains(pos):
             parts = [mod.name]
+            folder = mod.path.name if mod.path is not None else mod.id
+            if folder and folder.casefold() != (mod.name or "").casefold():
+                parts.append(folder)
             if mod.is_workshop_mod:
                 parts.append(tr("WorkshopBadgeTooltip"))
             if mod.note:

@@ -168,6 +168,9 @@ class TestModOrder:
         assert [m.id for m in ordered] == ["b", "a", "x"]
         assert [m.is_enabled for m in ordered] == [False, True, True]
         assert ordered[2].number == 0
+        from kcd_mod_manager.domain.mod_order import unlisted_mods
+
+        assert [m.id for m in unlisted_mods(ordered)] == ["x"]
 
     def test_move_in_scope_respects_hidden_mods(self) -> None:
         items = mods("a", "b", "c", "d", "e")
@@ -228,6 +231,14 @@ class TestLibraryView:
         assert matches(mod, "1.4", None)
         assert not matches(mod, "armor", None)
 
+    def test_search_matches_folder_and_id(self, tmp_path: Path) -> None:
+        folder = tmp_path / "my_folder_mod"
+        folder.mkdir()
+        mod = Mod(id="legacyId", name="Pretty Title", version="1.0", path=folder)
+        assert matches(mod, "my_folder", None)
+        assert matches(mod, "legacy", None)
+        assert not matches(mod, "other_dir", None)
+
     def test_category_filter(self) -> None:
         a = Mod(id="a", name="A", category_id="cat-1")
         b = Mod(id="b", name="B")
@@ -247,8 +258,9 @@ class TestLibraryView:
 
     def test_sort_cycle(self) -> None:
         assert next_sort_mode(SortMode.LOAD_ORDER, False) is SortMode.TITLE
-        assert next_sort_mode(SortMode.TITLE, False) is SortMode.LOAD_ORDER
-        assert next_sort_mode(SortMode.TITLE, True) is SortMode.CATEGORY
+        assert next_sort_mode(SortMode.TITLE, False) is SortMode.FOLDER
+        assert next_sort_mode(SortMode.FOLDER, False) is SortMode.LOAD_ORDER
+        assert next_sort_mode(SortMode.FOLDER, True) is SortMode.CATEGORY
         assert next_sort_mode(SortMode.CATEGORY, True) is SortMode.LOAD_ORDER
 
     def test_category_sort(self) -> None:
@@ -266,6 +278,17 @@ class TestLibraryView:
             "f",
             "u",
         ]
+
+    def test_folder_sort(self, tmp_path: Path) -> None:
+        z = tmp_path / "zeta_folder"
+        a = tmp_path / "alpha_folder"
+        z.mkdir()
+        a.mkdir()
+        items = [
+            Mod(id="z", name="Zed", path=z),
+            Mod(id="a", name="Named Last", path=a),
+        ]
+        assert [m.id for m in sort_mods(items, SortMode.FOLDER, [])] == ["a", "z"]
 
 
 class TestCategories:

@@ -154,8 +154,11 @@ log = logging.getLogger(__name__)
 SORT_LABELS = {
     SortMode.LOAD_ORDER: "ButtonSortLoadOrder",
     SortMode.TITLE: "ButtonSortTitle",
+    SortMode.FOLDER: "ButtonSortFolder",
     SortMode.CATEGORY: "ButtonSortCategory",
 }
+
+LARGE_BACKUP_BYTES = 500 * 1024 * 1024
 ARCHIVE_FILTER = "*.zip *.7z *.rar"
 ENDORSE_PROMPT_DELAY_MS = 8000
 CONFLICT_SCAN_DEFER_MS = 2000
@@ -1157,7 +1160,7 @@ class MainWindow(QMainWindow):
         self.status(tr("LoadingModsText"))
         installs = self.session.detect_games()
         found = [g for g, i in installs.items() if i is not None]
-        game = found[0] if len(found) == 1 else self.choose_game()
+        game = self._pick_startup_game(found)
         if game is None:
             dialogs.info(self, tr("NoGameSelectedMessage"))
             return False
@@ -1220,9 +1223,32 @@ class MainWindow(QMainWindow):
         self._rebuild_preset_menu()
         self._sync_store_launch_toggle()
 
+    def _pick_startup_game(self, found: list[GameType]) -> GameType | None:
+        if len(found) == 1:
+            return found[0]
+        if len(found) >= 2 and self.settings.remember_game_on_startup and self.settings.last_game:
+            try:
+                preferred = GameType(self.settings.last_game)
+            except ValueError:
+                preferred = None
+            if preferred in found:
+                return preferred
+        return self.choose_game()
+
     def choose_game(self) -> GameType | None:
-        dialog = GameSelectionDialog(self, dict(self.session.installs), self.session.set_manual_install)
+        installs = dict(self.session.installs)
+        both = sum(1 for install in installs.values() if install is not None) >= 2
+        dialog = GameSelectionDialog(
+            self,
+            installs,
+            self.session.set_manual_install,
+            settings=self.settings,
+            show_remember=both,
+        )
         dialog.exec()
+        if dialog.selected is not None:
+            self.settings.last_game = dialog.selected.value
+            self.session.save_settings()
         return dialog.selected
 
     def switch_game(self) -> None:
@@ -1233,6 +1259,8 @@ class MainWindow(QMainWindow):
     def load_game(self, game: GameType) -> None:
         if not self._guard(lambda: self.session.select_game(game)):
             return
+        self.settings.last_game = game.value
+        self.session.save_settings()
         self.session.conflicts = []
         self.search_edit.blockSignals(True)
         self.search_edit.clear()
@@ -1251,20 +1279,22 @@ class MainWindow(QMainWindow):
         self.status(tr("LoadingModsText"))
         self._show_loading(True)
 
-        def work() -> None:
-            self.session.startup_maintenance()
+        def work() -> tuple[Path | None, int]:
+            backup, size = self.session.startup_maintenance()
             self.session.reload()
             self.session.load_profiles()
             name = self.session.initial_profile_name()
             if name:
                 # Keep Mods/mod_order.txt as source of truth on startup; sync profile to it.
                 self.session.apply_profile(name, write_game_order=False)
+            return backup, size
 
-        def done(_: object) -> None:
+        def done(result: object) -> None:
+            backup, size = result  # type: ignore[misc]
             self._show_loading(False)
             self._watch_mods_folder()
             self.refresh_view()
-            self.status(tr("StatusReady"))
+            self._after_mods_loaded(backup=backup, mods_size=size)
             if self.settings.auto_scan_conflicts:
                 # Let the list paint first; cold pak scans can take seconds.
                 QTimer.singleShot(CONFLICT_SCAN_DEFER_MS, self._deferred_conflict_scan)
@@ -1274,6 +1304,33 @@ class MainWindow(QMainWindow):
             self._task_failed(exc, "ErrorFailedToLoadMods")
 
         self.tasks.run(work, done, failed)
+
+    def _after_mods_loaded(self, *, backup: Path | None = None, mods_size: int = 0) -> None:
+        from kcd_mod_manager.infrastructure.fs import format_byte_size
+
+        missing = self.session.stage_unlisted_mods()
+        if missing:
+            self.status(tr("StatusModsMissingFromOrder", missing))
+            self.refresh_view()
+        elif backup is not None:
+            self.status(tr("StatusStartupBackup", format_byte_size(mods_size), backup.name))
+        else:
+            self.status(tr("StatusReady"))
+        if (
+            mods_size >= LARGE_BACKUP_BYTES
+            and self.settings.backup_on_startup
+            and self.settings.create_backup
+            and not self.settings.backup_size_warning_dismissed
+        ):
+            dialogs.warn(self, tr("StartupBackupLargeWarning", format_byte_size(mods_size)))
+            self.settings.backup_size_warning_dismissed = True
+            self.session.save_settings()
+
+    def _notify_unlisted_mods(self) -> None:
+        missing = self.session.stage_unlisted_mods()
+        if missing:
+            self.status(tr("StatusModsMissingFromOrder", missing))
+        self.refresh_view()
 
     def _deferred_conflict_scan(self) -> None:
         if self.session.install is None or self._scan_cancel is not None or self.tasks.busy:
@@ -1301,8 +1358,9 @@ class MainWindow(QMainWindow):
         def done(_: object) -> None:
             self._show_loading(False)
             self._watch_mods_folder()
-            self.status(tr("StatusReady"))
-            self.refresh_view()
+            self._notify_unlisted_mods()
+            if not self.session.order_dirty:
+                self.status(tr("StatusReady"))
 
         def failed(exc: BaseException) -> None:
             self._show_loading(False)
@@ -1319,8 +1377,12 @@ class MainWindow(QMainWindow):
 
     def revert_pending_order(self) -> None:
         self.session.revert_pending_order()
-        self.status(tr("StatusOrderReverted"))
+        missing = self.session.stage_unlisted_mods()
         self.refresh_view()
+        if missing:
+            self.status(tr("StatusModsMissingFromOrder", missing))
+        else:
+            self.status(tr("StatusOrderReverted"))
 
     def import_mod_order(self) -> None:
         if self._mod_actions_blocked():

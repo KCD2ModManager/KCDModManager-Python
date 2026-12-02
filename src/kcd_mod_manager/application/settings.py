@@ -115,6 +115,12 @@ class AppSettings:
     """Manual game version used when PE/version.txt auto-detect fails (e.g. some Epic/GOG builds)."""
     last_used_profile_kcd1: str = ""
     last_used_profile_kcd2: str = ""
+    last_game: str = ""
+    """``KCD1`` / ``KCD2`` from the last successful load; empty until chosen."""
+    remember_game_on_startup: bool = False
+    """When True and both games are installed, skip the picker and load ``last_game``."""
+    backup_size_warning_dismissed: bool = False
+    """User dismissed the large Mods-folder startup-backup warning."""
     imported_from_legacy: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
 

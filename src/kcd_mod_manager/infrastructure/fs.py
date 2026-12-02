@@ -154,3 +154,30 @@ def files_with_suffix(root: Path, suffix: str) -> list[Path]:
     for dirpath, _dirnames, filenames in os.walk(root):
         result.extend(Path(dirpath) / n for n in filenames if n.casefold().endswith(wanted))
     return sorted(result)
+
+
+def directory_size_bytes(root: Path) -> int:
+    """Best-effort total size of files under ``root`` (skips unreadable entries)."""
+    total = 0
+    try:
+        for dirpath, _dirnames, filenames in os.walk(root):
+            for name in filenames:
+                try:
+                    total += (Path(dirpath) / name).stat().st_size
+                except OSError:
+                    continue
+    except OSError:
+        return total
+    return total
+
+
+def format_byte_size(size: int) -> str:
+    """Human-readable size for status messages (binary units)."""
+    value = float(max(0, size))
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            if unit == "B":
+                return f"{int(value)} {unit}"
+            return f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{size} B"

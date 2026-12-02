@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from kcd_mod_manager.application.settings import AppSettings
 from kcd_mod_manager.domain import categories as cat
 from kcd_mod_manager.domain.models import ConflictGroup, GameInstall, GameType, Mod, ModCategory
 from kcd_mod_manager.i18n import tr
@@ -395,6 +396,9 @@ class GameSelectionDialog(QDialog):
         parent: QWidget | None,
         installs: dict[GameType, GameInstall | None],
         set_executable: Callable[[GameType, Path], GameInstall],
+        *,
+        settings: AppSettings | None = None,
+        show_remember: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("SelectGameTitle"))
@@ -403,10 +407,17 @@ class GameSelectionDialog(QDialog):
         self.selected: GameType | None = None
         self._installs = installs
         self._set_executable = set_executable
+        self._settings = settings
         layout, footer = _dialog_layout(self, tr("SelectGameTitle"), subtitle=tr("SelectGameMessage"))
         self._cards_layout = QHBoxLayout()
         self._cards_layout.setSpacing(20)
         layout.addLayout(self._cards_layout, 1)
+        self.remember_box: QCheckBox | None = None
+        if show_remember and settings is not None:
+            self.remember_box = QCheckBox(tr("RememberGameOnStartup"))
+            self.remember_box.setChecked(settings.remember_game_on_startup)
+            self.remember_box.setToolTip(tr("RememberGameOnStartupDesc"))
+            layout.addWidget(self.remember_box)
         cancel = _dialog_button(tr("CancelButton"))
         cancel.clicked.connect(self.reject)
         _add_buttons(footer, cancel, leading=label(tr("ClickCardToSelect"), "hint", self))
@@ -425,6 +436,8 @@ class GameSelectionDialog(QDialog):
             self._cards_layout.addWidget(card, 1)
 
     def _choose(self, game: GameType) -> None:
+        if self._settings is not None and self.remember_box is not None:
+            self._settings.remember_game_on_startup = self.remember_box.isChecked()
         self.selected = game
         self.accept()
 

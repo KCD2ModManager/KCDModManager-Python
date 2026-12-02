@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from enum import StrEnum
 
+from kcd_mod_manager.domain.mod_order import folder_name
 from kcd_mod_manager.domain.models import Mod, ModCategory
 
 UNCATEGORIZED = ""
@@ -14,6 +15,7 @@ UNCATEGORIZED = ""
 class SortMode(StrEnum):
     LOAD_ORDER = "LoadOrder"
     TITLE = "Title"
+    FOLDER = "Folder"
     CATEGORY = "Category"
 
 
@@ -27,7 +29,9 @@ class QuickFilter(StrEnum):
 def next_sort_mode(current: SortMode, has_categories: bool) -> SortMode:
     if current is SortMode.LOAD_ORDER:
         return SortMode.TITLE
-    if current is SortMode.TITLE and has_categories:
+    if current is SortMode.TITLE:
+        return SortMode.FOLDER
+    if current is SortMode.FOLDER and has_categories:
         return SortMode.CATEGORY
     return SortMode.LOAD_ORDER
 
@@ -55,13 +59,21 @@ def matches(
     term = search.strip().lower()
     if not term:
         return True
-    return term in (mod.name or "").lower() or term in (mod.version or "").lower()
+    haystacks = (
+        (mod.name or "").lower(),
+        (mod.version or "").lower(),
+        (mod.id or "").lower(),
+        folder_name(mod).lower(),
+    )
+    return any(term in text for text in haystacks)
 
 
 def sort_mods(mods: Iterable[Mod], mode: SortMode, categories: Sequence[ModCategory]) -> list[Mod]:
     items = list(mods)
     if mode is SortMode.TITLE:
         return sorted(items, key=lambda m: (m.name or "").casefold())
+    if mode is SortMode.FOLDER:
+        return sorted(items, key=lambda m: folder_name(m).casefold())
     if mode is SortMode.CATEGORY:
         order = {c.id.casefold(): i for i, c in enumerate(sorted(categories, key=lambda c: c.order))}
         uncategorized = len(order) + 1

@@ -102,6 +102,18 @@ def apply_order_entries(mods: list[Mod], entries: Sequence[OrderEntry]) -> list[
     return ordered
 
 
+def unlisted_mods(mods: Sequence[Mod]) -> list[Mod]:
+    """Mods discovered on disk but not listed in the active order file (``number == 0``)."""
+    return [m for m in mods if m.number == 0]
+
+
+def folder_name(mod: Mod) -> str:
+    """On-disk folder name used for search/sort display."""
+    if mod.path is not None:
+        return mod.path.name
+    return mod.id
+
+
 def move_within(items: list[Mod], mod: Mod, target_index: int) -> bool:
     """Move ``mod`` to ``target_index`` (clamped). Returns True if the position changed."""
     try:
