@@ -207,7 +207,10 @@ class MainWindow(QMainWindow):
         if icon.exists():
             self.setWindowIcon(QIcon(str(icon)))
         self.setAcceptDrops(True)
-        self.resize(max(self.settings.window_width, 1000), max(self.settings.window_height, 640))
+        # Tall enough that the sidebar (hero + profile + nav + account) does not crush
+        # and paint the profile block over the game card.
+        self.setMinimumSize(1000, 720)
+        self.resize(max(self.settings.window_width, 1000), max(self.settings.window_height, 720))
         self._build_ui()
         self._setup_tray()
         self.tasks.busy_changed.connect(self._set_busy)
@@ -304,7 +307,7 @@ class MainWindow(QMainWindow):
         self.switch_game_button = secondary_button(tr("SwitchGameText"), "games")
         self.switch_game_button.setObjectName("gameHeroButton")
         self.switch_game_button.setMinimumHeight(26)
-        self.switch_game_button.setMaximumWidth(128)
+        # Size to the label (DE "Spiel wechseln" etc.); a fixed max width clipped translations.
         themed_icon(self.switch_game_button, "games", "#FFFFFF", 13)
         self.switch_game_button.clicked.connect(self.switch_game)
         game_layout.addWidget(
@@ -351,6 +354,8 @@ class MainWindow(QMainWindow):
         profile_row.addStretch(1)
         layout.addLayout(profile_row)
 
+        # Fixed hero/profile above; stretch below the nav so a short window never stacks
+        # profile over the game card (no nested QScrollArea — its scrollbar looked broken).
         layout.addSpacing(6)
         layout.addWidget(hline(sidebar))
         layout.addSpacing(6)
@@ -565,8 +570,10 @@ class MainWindow(QMainWindow):
         bulk_layout.addWidget(self.bulk_enable)
         bulk_layout.addWidget(self.bulk_disable)
         bulk_layout.addWidget(self.bulk_details)
+        # Floated over the list (not in the page layout) so show/hide never resizes the
+        # viewport — that resize was causing drag multi-select to jump/jerk when the
+        # cursor returned to the selection anchor and the bar collapsed.
         self.bulk_bar.hide()
-        page.addWidget(self.bulk_bar)
 
         self.list_host = QWidget()
         host_layout = QHBoxLayout(self.list_host)
@@ -594,6 +601,8 @@ class MainWindow(QMainWindow):
         self.list_view.doubleClicked.connect(self._mod_double_clicked)
         self.list_view.selectionModel().selectionChanged.connect(self._selection_changed)
         self.list_view.installEventFilter(self)
+        self.list_host.installEventFilter(self)
+        self.bulk_bar.setParent(self.list_host)
         self.delegate = ModDelegate(
             self.list_view, palette_for(self.settings.is_dark_mode), self.settings.is_dark_mode
         )
@@ -704,6 +713,8 @@ class MainWindow(QMainWindow):
                 if event.button() == Qt.MouseButton.LeftButton and not self.switch_game_button.underMouse():
                     self.switch_game()
                     return True
+        if watched is getattr(self, "list_host", None) and event.type() == QEvent.Type.Resize:
+            self._position_bulk_bar()
         if watched is getattr(self, "list_view", None) and event.type() == QEvent.Type.KeyPress:
             from PySide6.QtGui import QKeyEvent
 
@@ -984,6 +995,10 @@ class MainWindow(QMainWindow):
                 self.details_panel.set_mod(current)
             self._refresh_bulk_bar()
             self.model.reorder_allowed = self.reorder_allowed
+            # Only allow row drag-reorder in load-order mode; otherwise Qt steals the
+            # gesture from multi-select drag when sorted by title/folder.
+            self.list_view.setDragEnabled(self.reorder_allowed)
+            self.list_view.setAcceptDrops(self.reorder_allowed)
             self.model.set_mods(self.visible())
             if selected is not None:
                 row = self.model.row_of(selected)
@@ -1847,14 +1862,35 @@ class MainWindow(QMainWindow):
         if self.settings.details_panel_visible:
             self.details_panel.set_mod(self._selected_mod())
 
+    def _position_bulk_bar(self) -> None:
+        if not getattr(self, "bulk_bar", None) or not self.bulk_bar.isVisible():
+            return
+        geo = self.list_view.geometry()
+        margin = 8
+        height = max(36, self.bulk_bar.sizeHint().height())
+        self.bulk_bar.setGeometry(
+            geo.x() + margin,
+            geo.y() + margin,
+            max(120, geo.width() - 2 * margin),
+            height,
+        )
+        self.bulk_bar.raise_()
+
     def _refresh_bulk_bar(self) -> None:
         selected = self.selected_mods()
         multi = len(selected) > 1
-        self.bulk_bar.setVisible(multi)
-        if multi:
-            self.bulk_label.setText(tr("BulkBarSelected", len(selected)))
-            self.bulk_enable.setText(tr("ContextMenuEnableSelected", len(selected)))
-            self.bulk_disable.setText(tr("ContextMenuDisableSelected", len(selected)))
+        # While drag-selecting, the range briefly collapses to the anchor under the
+        # cursor; keep the bar up until mouse release so it doesn't flicker.
+        mouse_selecting = bool(QApplication.mouseButtons() & Qt.MouseButton.LeftButton)
+        show = multi or (mouse_selecting and self.bulk_bar.isVisible())
+        self.bulk_bar.setVisible(show)
+        if not show:
+            return
+        count = max(len(selected), 1)
+        self.bulk_label.setText(tr("BulkBarSelected", count))
+        self.bulk_enable.setText(tr("ContextMenuEnableSelected", count))
+        self.bulk_disable.setText(tr("ContextMenuDisableSelected", count))
+        self._position_bulk_bar()
 
     def _show_details(self, mod: Mod) -> None:
         self.settings.details_panel_visible = True

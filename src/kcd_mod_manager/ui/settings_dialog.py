@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -93,6 +94,8 @@ class SettingRow(Card):
         text.addWidget(self.description)
         layout.addLayout(text, 1)
         if control is not None:
+            # Never squeeze controls below their text width (DE labels were clipping out of buttons).
+            control.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
             layout.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
         self.refresh_theme()
 
@@ -121,8 +124,10 @@ class SettingsDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("MenuSettings"))
-        self.resize(900, 600)
-        self.setMinimumSize(760, 480)
+        # Default size fits typical pages; min stays wide so DE labels don't wrap into a
+        # horizontal scrollbar (horizontal scrolling is disabled on page scroll areas).
+        self.resize(1040, 720)
+        self.setMinimumSize(1000, 640)
         self.settings = settings
         self.hooks = hooks
         self._installs = installs
@@ -201,8 +206,10 @@ class SettingsDialog(QDialog):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         body = QWidget()
         body.setObjectName("scrollBody")
+        body.setMinimumWidth(0)
         layout = QVBoxLayout(body)
         layout.setContentsMargins(28, 22, 28, 22)
         layout.setSpacing(6)
@@ -493,14 +500,30 @@ class SettingsDialog(QDialog):
         )
         self._section(layout, tr("SettingsSectionInstallations"))
         for game in GameType:
+            # Path and button must not share one horizontal strip — long paths were
+            # squeezing "Select Executable" / "EXE auswählen" until the label clipped.
+            card = Card()
+            card_layout = QVBoxLayout(card)
+            card_layout.setContentsMargins(16, 10, 16, 10)
+            card_layout.setSpacing(8)
+            top = QHBoxLayout()
+            top.setSpacing(14)
+            icon = QLabel(card)
+            icon.setFixedSize(20, 20)
+            icon.setPixmap(icons.pixmap("games", current_palette().text_secondary, 20))
+            top.addWidget(icon, 0, Qt.AlignmentFlag.AlignVCenter)
+            top.addWidget(label(tr(game.display_key), "cardTitle", card), 1)
             button = secondary_button(tr("SelectFolderButton"), "folder")
             button.setToolTip(tr("SelectFolderTooltip"))
+            button.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
             button.clicked.connect(lambda _=False, g=game: self._browse(g))
-            row = SettingRow(tr(game.display_key), self._path_text(game), button, "games")
-            row.description.setVisible(True)
-            row.description.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            self.path_labels[game] = row.description
-            layout.addWidget(row)
+            top.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
+            card_layout.addLayout(top)
+            path_label = label(self._path_text(game), "cardDescription", card, wrap=True)
+            path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            card_layout.addWidget(path_label)
+            self.path_labels[game] = path_label
+            layout.addWidget(card)
         self._section(layout, tr("SettingsSectionGameVersion"))
         self.version_overrides: dict[GameType, QLineEdit] = {}
         for game in GameType:
@@ -552,7 +575,8 @@ class SettingsDialog(QDialog):
         )
         backup_now = QPushButton(tr("CreateBackupNow"))
         backup_now.setObjectName("dialogPrimary")
-        backup_now.setMinimumHeight(30)
+        backup_now.setMinimumHeight(32)
+        backup_now.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         backup_now.clicked.connect(self.hooks.create_backup)
         layout.addWidget(
             SettingRow(tr("CreateBackupNow"), tr("SettingsBackupNowDesc"), backup_now, "archive")

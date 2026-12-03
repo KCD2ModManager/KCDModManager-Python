@@ -4,8 +4,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from PySide6.QtGui import QColor, QFont, QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPalette
+from PySide6.QtWidgets import (
+    QApplication,
+    QProxyStyle,
+    QStyle,
+    QStyleFactory,
+    QStyleHintReturn,
+    QStyleOption,
+    QStyleOptionComplex,
+    QStyleOptionSlider,
+    QWidget,
+)
 
 from kcd_mod_manager.ui import icons
 
@@ -188,7 +199,7 @@ QFrame#gameHero:hover {{ border-color: {p.accent_text}; }}
 QLabel#gameHeroCover {{ background: transparent; border: none; margin: 0; padding: 0; }}
 QPushButton#gameHeroButton {{
     background-color: rgba(8, 8, 8, 130); color: #FFFFFF; border: 1px solid rgba(255, 255, 255, 70);
-    border-radius: 14px; padding: 5px 12px; font-size: 11px; font-weight: 600;
+    border-radius: 14px; padding: 5px 14px; font-size: 11px; font-weight: 600; min-width: 0;
 }}
 QPushButton#gameHeroButton:hover {{
     background-color: rgba(8, 8, 8, 185); border-color: rgba(255, 255, 255, 140);
@@ -373,16 +384,10 @@ QProgressBar::chunk {{ background-color: {p.primary}; border-radius: 3px; }}
 QStatusBar {{ background-color: {p.window}; border: none; }}
 QStatusBar::item {{ border: none; }}
 
-QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px 1px; }}
-QScrollBar::handle:vertical {{ background: {p.scroll_thumb}; min-height: 28px; border-radius: 4px; margin: 0 1px; }}
-QScrollBar::handle:vertical:hover {{ background: {p.scroll_thumb_hover}; }}
-QScrollBar::handle:vertical:pressed {{ background: {p.scroll_thumb_pressed}; }}
-QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 1px 2px; }}
-QScrollBar::handle:horizontal {{ background: {p.scroll_thumb}; min-width: 28px; border-radius: 4px; margin: 1px 0; }}
-QScrollBar::handle:horizontal:hover {{ background: {p.scroll_thumb_hover}; }}
-QScrollBar::handle:horizontal:pressed {{ background: {p.scroll_thumb_pressed}; }}
-QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: none; background: none; }}
-QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
+/* Scrollbars are painted by RoundScrollStyle — do not style QScrollBar here.
+   A QSS rule on QScrollBar makes Qt take over painting and draws square handles
+   on Windows even when border-radius is set. */
+QAbstractScrollArea::corner {{ background: transparent; border: none; }}
 """
 
 
@@ -420,6 +425,140 @@ def with_accent(palette: Palette, accent: str | None) -> Palette:
     )
 
 
+class RoundScrollStyle(QProxyStyle):
+    """Fusion proxy that paints scrollbar thumbs as pills (QSS cannot do this reliably on Win)."""
+
+    EXTENT = 12
+    PAD = 3
+
+    def __init__(self, palette: Palette) -> None:
+        base = QStyleFactory.create("Fusion")
+        super().__init__(base)
+        self._thumb = QColor(palette.scroll_thumb)
+        self._hover = QColor(palette.scroll_thumb_hover)
+        self._pressed = QColor(palette.scroll_thumb_pressed)
+
+    def pixelMetric(
+        self,
+        metric: QStyle.PixelMetric,
+        option: QStyleOption | None = None,
+        widget: QWidget | None = None,
+    ) -> int:
+        if metric is QStyle.PixelMetric.PM_ScrollBarExtent:
+            return self.EXTENT
+        if metric is QStyle.PixelMetric.PM_ScrollBarSliderMin:
+            return 36
+        return super().pixelMetric(metric, option, widget)
+
+    def styleHint(
+        self,
+        hint: QStyle.StyleHint,
+        option: QStyleOption | None = None,
+        widget: QWidget | None = None,
+        returnData: QStyleHintReturn | None = None,  # noqa: N803 — Qt API
+    ) -> int:
+        if hint is QStyle.StyleHint.SH_ScrollBar_Transient:
+            return 0
+        return int(super().styleHint(hint, option, widget, returnData))
+
+    def subControlRect(
+        self,
+        control: QStyle.ComplexControl,
+        option: QStyleOptionComplex,
+        sub_control: QStyle.SubControl,
+        widget: QWidget | None = None,
+    ) -> QRect:
+        if control is not QStyle.ComplexControl.CC_ScrollBar or not isinstance(
+            option, QStyleOptionSlider
+        ):
+            return QRect(super().subControlRect(control, option, sub_control, widget))  # type: ignore[arg-type]
+        # Layout without arrow buttons — Fusion still reserves arrow space in its
+        # slider math even when those subcontrols are empty, which yields a hairline thumb.
+        groove = option.rect
+        if sub_control in (
+            QStyle.SubControl.SC_ScrollBarAddLine,
+            QStyle.SubControl.SC_ScrollBarSubLine,
+            QStyle.SubControl.SC_ScrollBarFirst,
+            QStyle.SubControl.SC_ScrollBarLast,
+        ):
+            return QRect()
+        if sub_control is QStyle.SubControl.SC_ScrollBarGroove:
+            return QRect(groove)
+        if sub_control is QStyle.SubControl.SC_ScrollBarSlider:
+            return self._slider_rect(option, groove)
+        if sub_control is QStyle.SubControl.SC_ScrollBarSubPage:
+            slider = self._slider_rect(option, groove)
+            if option.orientation == Qt.Orientation.Vertical:
+                return QRect(groove.left(), groove.top(), groove.width(), max(0, slider.top() - groove.top()))
+            return QRect(groove.left(), groove.top(), max(0, slider.left() - groove.left()), groove.height())
+        if sub_control is QStyle.SubControl.SC_ScrollBarAddPage:
+            slider = self._slider_rect(option, groove)
+            if option.orientation == Qt.Orientation.Vertical:
+                top = slider.bottom() + 1
+                return QRect(groove.left(), top, groove.width(), max(0, groove.bottom() - top + 1))
+            left = slider.right() + 1
+            return QRect(left, groove.top(), max(0, groove.right() - left + 1), groove.height())
+        return QRect()
+
+    @staticmethod
+    def _slider_rect(option: QStyleOptionSlider, groove: QRect) -> QRect:
+        span = option.maximum - option.minimum
+        if span <= 0:
+            return QRect(groove)
+        vertical = option.orientation == Qt.Orientation.Vertical
+        length = groove.height() if vertical else groove.width()
+        page = max(1, option.pageStep)
+        slider_len = max(36, int(length * page / (span + page)))
+        slider_len = min(slider_len, length)
+        travel = length - slider_len
+        pos = int(travel * (option.sliderPosition - option.minimum) / span) if travel > 0 else 0
+        if vertical:
+            return QRect(groove.left(), groove.top() + pos, groove.width(), slider_len)
+        return QRect(groove.left() + pos, groove.top(), slider_len, groove.height())
+
+    def drawComplexControl(
+        self,
+        control: QStyle.ComplexControl,
+        option: QStyleOptionComplex,
+        painter: QPainter,
+        widget: QWidget | None = None,
+    ) -> None:
+        if control is QStyle.ComplexControl.CC_ScrollBar and isinstance(option, QStyleOptionSlider):
+            self._draw_scrollbar(option, painter, widget)
+            return
+        super().drawComplexControl(control, option, painter, widget)
+
+    def _draw_scrollbar(self, option: QStyleOptionSlider, painter: QPainter, widget: QWidget | None) -> None:
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+
+        slider = self.subControlRect(
+            QStyle.ComplexControl.CC_ScrollBar,
+            option,
+            QStyle.SubControl.SC_ScrollBarSlider,
+            widget,
+        )
+        if slider.isValid() and not slider.isEmpty():
+            if option.orientation == Qt.Orientation.Vertical:
+                slider = slider.adjusted(self.PAD, 2, -self.PAD, -2)
+            else:
+                slider = slider.adjusted(2, self.PAD, -2, -self.PAD)
+            radius = min(slider.width(), slider.height()) / 2.0
+            color = self._thumb
+            if option.state & QStyle.StateFlag.State_Sunken:
+                color = self._pressed
+            elif (
+                option.state & QStyle.StateFlag.State_MouseOver
+                and widget is not None
+                and slider.contains(widget.mapFromGlobal(QCursor.pos()))
+            ):
+                color = self._hover
+            painter.setBrush(color)
+            painter.drawRoundedRect(slider, radius, radius)
+        painter.restore()
+
+
 def apply_theme(
     app: QApplication,
     dark: bool,
@@ -428,7 +567,7 @@ def apply_theme(
     font_scale: float = 1.0,
 ) -> Palette:
     p = with_accent(palette_for(dark), accent)
-    app.setStyle("Fusion")
+    app.setStyle(RoundScrollStyle(p))
     app.setProperty("kcdmmDark", dark)
     app.setFont(app_font(font_scale))
     qpal = QPalette()

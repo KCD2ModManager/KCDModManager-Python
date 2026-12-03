@@ -145,7 +145,7 @@ class MessageDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.setMinimumWidth(440)
+        self.setMinimumWidth(480)
         self.setMaximumWidth(640)
         self.clicked_index = -1
         layout, footer = _dialog_layout(self, title, kind=kind, title_style="sectionTitle")
@@ -218,7 +218,7 @@ class PromptDialog(QDialog):
     def __init__(self, parent: QWidget | None, title: str, prompt: str, editor: QWidget) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.setMinimumWidth(440)
+        self.setMinimumWidth(480)
         layout, footer = _dialog_layout(self, title, title_style="sectionTitle")
         layout.addWidget(_body_text(prompt, self))
         editor.setMinimumHeight(34)
@@ -250,7 +250,8 @@ class MultilineDialog(QDialog):
     def __init__(self, parent: QWidget | None, title: str, prompt: str, text: str = "") -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.resize(520, 340)
+        self.resize(560, 380)
+        self.setMinimumSize(520, 320)
         layout, footer = _dialog_layout(self, title, title_style="sectionTitle")
         layout.addWidget(_body_text(prompt, self))
         self.editor = QPlainTextEdit(text)
@@ -270,7 +271,7 @@ class DeleteConfirmDialog(QDialog):
     def __init__(self, parent: QWidget | None, mod_name: str) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("DeleteModTitle"))
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(520)
         layout, footer = _dialog_layout(
             self, tr("DeleteModTitle"), kind="warning", title_style="sectionTitle"
         )
@@ -402,8 +403,8 @@ class GameSelectionDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("SelectGameTitle"))
-        self.resize(800, 520)
-        self.setMinimumSize(720, 480)
+        self.resize(840, 560)
+        self.setMinimumSize(780, 520)
         self.selected: GameType | None = None
         self._installs = installs
         self._set_executable = set_executable
@@ -468,7 +469,7 @@ class AssignCategoryDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("AssignCategoryTitle"))
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(520)
         self._create = create
         layout, footer = _dialog_layout(
             self, tr("AssignCategoryTitle"), title_style="sectionTitle", spacing=6
@@ -519,7 +520,7 @@ class CategoryDeleteDialog(QDialog):
     def __init__(self, parent: QWidget | None, category: ModCategory, others: Sequence[ModCategory]) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("CategoryDeleteTitle"))
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(520)
         layout, footer = _dialog_layout(
             self,
             tr("CategoryDeleteTitle"),
@@ -560,8 +561,8 @@ class CategoryManagerDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("CategoryManagerTitle"))
-        self.resize(560, 520)
-        self.setMinimumSize(480, 420)
+        self.resize(600, 560)
+        self.setMinimumSize(560, 480)
         self.result_categories = [copy.copy(c) for c in cat.sorted_categories(categories)]
         self.reassign: dict[str, str | None] = {}
         self._usage = usage
@@ -700,7 +701,8 @@ class ConflictDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("ConflictCheckerTitle"))
-        self.resize(860, 560)
+        self.resize(900, 600)
+        self.setMinimumSize(800, 520)
         self._conflicts = list(conflicts)
         self._mod_names = dict(mod_names)
         self._workshop_ids = set(workshop_ids)
@@ -870,7 +872,7 @@ class BusyDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setModal(True)
-        self.setMinimumWidth(440)
+        self.setMinimumWidth(480)
         layout, footer = _dialog_layout(self, title, title_style="sectionTitle", spacing=14)
         layout.addWidget(_body_text(message, self))
         bar = QProgressBar(self)

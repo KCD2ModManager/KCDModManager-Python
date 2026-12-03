@@ -9,6 +9,15 @@ headings, links or formatting, matching the existing changelog on the mod pages.
 
 ## [Unreleased]
 
+## [5.8.1]
+
+- Drag multi-select no longer makes the list jump when sorted by name/folder (bulk bar overlays the list instead of resizing it)
+- Larger minimum sizes for the main window, Settings, and common dialogs so pages stay readable without cramped vertical scrolling
+- Short windows no longer stack the profile block over the game card (higher min height; no nested sidebar scrollbar)
+- Settings pages disable horizontal scrolling; controls keep their text width so German button labels are not clipped
+- Game install rows keep the browse button on its own line from the path so “Select Executable” is never clipped
+- Scrollbar thumbs are painted as pills (QSS border-radius is unreliable on Windows)
+
 ## [5.8.0]
 
 - Workshop mods are written to mod_order.txt by manifest modid (Steam folder numbers no longer break loading)

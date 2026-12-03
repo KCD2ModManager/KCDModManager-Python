@@ -15,7 +15,7 @@ class WhatsNewDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("WhatsNewTitle"))
-        self.setMinimumWidth(480)
+        self.setMinimumSize(520, 360)
         body, footer = _dialog_layout(
             self,
             tr("WhatsNewTitle"),

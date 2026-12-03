@@ -133,6 +133,26 @@ def test_load_game_stages_unlisted_without_reload(window: MainWindow, game_root:
     assert window.apply_order_button.isVisibleTo(window)
 
 
+def test_folder_sort_disables_row_drag_for_multiselect(window: MainWindow) -> None:
+    from kcd_mod_manager.domain.library_view import SortMode
+
+    assert window.list_view.dragEnabled()
+    window.sort_mode = SortMode.FOLDER
+    window.refresh_view()
+    assert not window.list_view.dragEnabled()
+    assert window.bulk_bar.parent() is window.list_host
+    window.sort_mode = SortMode.LOAD_ORDER
+    window.refresh_view()
+    assert window.list_view.dragEnabled()
+
+
+def test_settings_dialog_has_readable_minimum_size(window: MainWindow) -> None:
+    dialog = SettingsDialog(window, window.settings, window.session.installs, hooks=window_hooks(window))
+    assert dialog.minimumWidth() >= 1000
+    assert dialog.minimumHeight() >= 640
+    assert window.minimumHeight() >= 720
+
+
 def test_remember_game_skips_picker_when_enabled(window: MainWindow, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
     monkeypatch.setattr(window, "choose_game", lambda: calls.append("choose") or GameType.KCD1)

@@ -54,8 +54,8 @@ class SetupWizard(QDialog):
         self.steps = steps_for(settings, first_run=first_run)
         self._index = 0
         self.setWindowTitle(tr("SetupWizardTitle") if first_run else tr("SetupNewSettingsTitle"))
-        self.setMinimumSize(560, 480)
-        self.resize(640, 540)
+        self.setMinimumSize(640, 560)
+        self.resize(720, 620)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
