@@ -212,14 +212,19 @@ class TestOrderFiles:
         assert not (tmp_path / MOD_ORDER_FILE).exists()
         assert (tmp_path / MOD_ORDER_BACKUP_FILE).read_text().splitlines() == ["mod1"]
 
-    def test_consolidate_disabled_both_keeps_backup_and_safety_copy(self, tmp_path: Path) -> None:
+    def test_consolidate_disabled_both_main_wins_with_safety_copy(self, tmp_path: Path) -> None:
         (tmp_path / MOD_ORDER_FILE).write_text("mod1\n")
         (tmp_path / MOD_ORDER_BACKUP_FILE).write_text("mod2\n")
-        self.manager(tmp_path).consolidate(False, tmp_path)
+        assert self.manager(tmp_path).consolidate(False, tmp_path) is True
         assert not (tmp_path / MOD_ORDER_FILE).exists()
-        assert (tmp_path / MOD_ORDER_BACKUP_FILE).read_text().splitlines() == ["mod2"]
+        assert (tmp_path / MOD_ORDER_BACKUP_FILE).read_text().splitlines() == ["mod1"]
         copies = list((tmp_path / "safety").iterdir())
-        assert len(copies) == 1 and copies[0].read_text().splitlines() == ["mod1"]
+        assert len(copies) == 1 and copies[0].read_text().splitlines() == ["mod2"]
+
+    def test_consolidate_disabled_reports_moved_aside(self, tmp_path: Path) -> None:
+        (tmp_path / MOD_ORDER_FILE).write_text("mod1\n")
+        assert self.manager(tmp_path).consolidate(False, tmp_path) is True
+        assert self.manager(tmp_path).consolidate(False, tmp_path) is False
 
     def test_write_respects_setting(self, tmp_path: Path) -> None:
         manager = self.manager(tmp_path)

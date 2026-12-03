@@ -214,6 +214,7 @@ SELECTION_BAR = 3
 BUTTON_GAP = 2
 ICON_SIZE = 16
 VERSION_WIDTH = 96
+FOLDER_WIDTH = 140
 CATEGORY_WIDTH = 130
 DISABLED_OPACITY = 0.6
 
@@ -242,6 +243,7 @@ class RowLayout:
     warning: QRect
     text: QRect
     version: QRect
+    folder: QRect
     category: QRect
     """Empty in the standard layout, where the category is the subtitle under the name."""
     buttons: dict[str, QRect] = field(default_factory=dict)
@@ -276,6 +278,7 @@ class ModDelegate(QStyledItemDelegate):
         self.show_version = True
         self.show_category = True
         self.show_workshop = True
+        self.show_folder_column = True
         self.show_note = False
         self.show_up_down = True
         self.show_delete = True
@@ -305,6 +308,7 @@ class ModDelegate(QStyledItemDelegate):
         category: bool = True,
         workshop: bool = True,
         note: bool = False,
+        folder_column: bool = True,
         up_down: bool = True,
         delete: bool = True,
         folder: bool = True,
@@ -314,6 +318,7 @@ class ModDelegate(QStyledItemDelegate):
         self.show_category = category
         self.show_workshop = workshop
         self.show_note = note
+        self.show_folder_column = folder_column
         self.show_up_down = up_down
         self.show_delete = delete
         self.show_folder = folder
@@ -354,6 +359,10 @@ class ModDelegate(QStyledItemDelegate):
         if self.show_version:
             version = QRect(x - VERSION_WIDTH - 6, card.top(), VERSION_WIDTH, card.height())
             x = version.left()
+        folder = QRect()
+        if self.show_folder_column:
+            folder = QRect(x - FOLDER_WIDTH - 6, card.top(), FOLDER_WIDTH, card.height())
+            x = folder.left()
         text_left = (warning.right() if warning.width() else checkbox.right()) + 9
         text = QRect(
             text_left,
@@ -361,7 +370,7 @@ class ModDelegate(QStyledItemDelegate):
             max(10, x - text_left - 10),
             card.height() - 2 * m.text_pad_y,
         )
-        return RowLayout(card, checkbox, warning, text, version, category, buttons)
+        return RowLayout(card, checkbox, warning, text, version, folder, category, buttons)
 
     # ------------------------------------------------------------------ painting
     def _background(self, mod: Mod, state: QStyle.StateFlag) -> QColor:
@@ -429,6 +438,18 @@ class ModDelegate(QStyledItemDelegate):
             icons.paint(painter, "warning_filled", lay.warning, p.warning, ICON_SIZE)
         self._paint_text(painter, lay, mod, base_font)
 
+        meta_font = _font(base_font, 12)
+        if lay.folder.width():
+            folder_name = mod.path.name if mod.path is not None else mod.id
+            painter.setFont(meta_font)
+            painter.setPen(QColor(p.text_secondary))
+            painter.drawText(
+                lay.folder,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                QFontMetrics(meta_font).elidedText(
+                    folder_name, Qt.TextElideMode.ElideMiddle, lay.folder.width()
+                ),
+            )
         version_font = _font(base_font, 12, italic=True)
         painter.setFont(version_font)
         if mod.has_update and mod.latest_version:
@@ -470,11 +491,13 @@ class ModDelegate(QStyledItemDelegate):
         badge_font = _font(base_font, 10)
         fm = QFontMetrics(name_font)
         subtitle_parts: list[str] = []
-        # Compact rows are single-line (32px); folder/category live in the tooltip there.
+        # Compact rows are single-line (32px); folder/category live in column/tooltip there.
+        # When a dedicated folder column is on, skip folder in the subtitle to avoid duplication.
         if not self.compact:
-            folder = mod.path.name if mod.path is not None else mod.id
-            if folder and folder.casefold() != (mod.name or "").casefold():
-                subtitle_parts.append(folder)
+            if not self.show_folder_column:
+                folder = mod.path.name if mod.path is not None else mod.id
+                if folder and folder.casefold() != (mod.name or "").casefold():
+                    subtitle_parts.append(folder)
             if self.show_category and mod.category_name:
                 subtitle_parts.append(mod.category_name)
         if self.show_note and mod.note:
@@ -485,31 +508,42 @@ class ModDelegate(QStyledItemDelegate):
         top = lay.text.top() + (lay.text.height() - block) // 2
         name_rect = QRect(lay.text.left(), top, lay.text.width(), name_height)
 
-        badge_text = tr("WorkshopBadgeText")
+        badges: list[tuple[str, str]] = []
+        if mod.missing_from_order:
+            badges.append((tr("OrderPendingBadgeText"), "warning"))
+        if self.show_workshop and mod.is_workshop_mod:
+            badges.append((tr("WorkshopBadgeText"), "secondary"))
         badge_fm = QFontMetrics(badge_font)
-        show_badge = self.show_workshop and mod.is_workshop_mod
-        badge_width = badge_fm.horizontalAdvance(badge_text) + 12 if show_badge else 0
+        badge_gap = 6
+        badges_width = sum(badge_fm.horizontalAdvance(text) + 12 + badge_gap for text, _ in badges)
         elided = fm.elidedText(
-            mod.name, Qt.TextElideMode.ElideRight, max(10, name_rect.width() - badge_width - 8)
+            mod.name, Qt.TextElideMode.ElideRight, max(10, name_rect.width() - badges_width - 4)
         )
         painter.setFont(name_font)
         painter.setPen(QColor(p.text if mod.is_enabled else p.text_disabled))
         painter.drawText(name_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
 
-        if show_badge:
+        badge_x = name_rect.left() + fm.horizontalAdvance(elided) + 8
+        for badge_text, kind in badges:
+            badge_width = badge_fm.horizontalAdvance(badge_text) + 12
             badge_height = badge_fm.height() + 4
             badge = QRectF(
-                name_rect.left() + fm.horizontalAdvance(elided) + 8,
+                badge_x,
                 name_rect.center().y() - badge_height / 2 + 1,
                 badge_width,
                 badge_height,
             )
-            painter.setPen(QPen(QColor(p.separator), 1))
-            painter.setBrush(QColor(p.panel))
+            border = QColor(p.warning if kind == "warning" else p.separator)
+            fill = QColor(p.warning if kind == "warning" else p.panel)
+            if kind == "warning":
+                fill.setAlpha(40)
+            painter.setPen(QPen(border, 1))
+            painter.setBrush(fill)
             painter.drawRoundedRect(badge.adjusted(0.5, 0.5, -0.5, -0.5), badge_height / 2, badge_height / 2)
-            painter.setPen(QColor(p.text_secondary))
+            painter.setPen(QColor(p.warning if kind == "warning" else p.text_secondary))
             painter.setFont(badge_font)
             painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, badge_text)
+            badge_x += badge_width + badge_gap
 
         if has_subtitle:
             sub_rect = QRect(lay.text.left(), name_rect.bottom() + 1, lay.text.width(), lay.text.height())
@@ -613,11 +647,15 @@ class ModDelegate(QStyledItemDelegate):
                 text = tips[name]
         if not text and not mod.is_compatible and lay.warning.contains(pos):
             text = f"gameVersion: {mod.game_version or '?'}"
+        if not text and lay.folder.width() and lay.folder.contains(pos):
+            text = mod.path.name if mod.path is not None else mod.id
         if not text and lay.text.contains(pos):
             parts = [mod.name]
             folder = mod.path.name if mod.path is not None else mod.id
             if folder and folder.casefold() != (mod.name or "").casefold():
                 parts.append(folder)
+            if mod.missing_from_order:
+                parts.append(tr("OrderPendingBadgeTooltip"))
             if mod.is_workshop_mod:
                 parts.append(tr("WorkshopBadgeTooltip"))
             if mod.note:

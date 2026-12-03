@@ -9,6 +9,13 @@ headings, links or formatting, matching the existing changelog on the mod pages.
 
 ## [Unreleased]
 
+## [5.8.0]
+
+- Workshop mods are written to mod_order.txt by manifest modid (Steam folder numbers no longer break loading)
+- Startup keeps Apply enabled for mods missing from mod_order.txt (no Reload required); Unsaved badge on those rows
+- Dedicated Folder column (Settings → Appearance); unsaved mods stay visually distinct from listed ones
+- Turning off “Create mod order file” moves mod_order.txt to the backup name with a warning instead of a silent delete; if both files exist the visible file wins
+
 ## [5.7.0]
 
 - Mods extracted into the Mods folder mark Apply when missing from mod_order.txt

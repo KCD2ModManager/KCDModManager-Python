@@ -231,6 +231,22 @@ def test_load_workshop_mods_in_memory(library: ModLibrary, game_root: Path) -> N
     assert "<modid>" not in (ws / "mod.manifest").read_text()
 
 
+def test_workshop_order_file_uses_modid(library: ModLibrary, game_root: Path) -> None:
+    steamapps = game_root.parent.parent
+    (steamapps / "appmanifest_1771300.acf").write_text(
+        '"AppState"\n{\n "appid" "1771300"\n "installdir" "KingdomComeDeliverance2"\n}'
+    )
+    ws = steamapps / "workshop" / "content" / "1771300" / "998877"
+    write_manifest(ws, "From Workshop", "1.0", "from_workshop")
+    make_mod(game_root / "Mods", "local")
+    mods = library.load_mods(install_for(game_root), renaming_on())
+    library.order_files.write(game_root / "Mods", mods, True)
+    lines = (game_root / "Mods" / "mod_order.txt").read_text(encoding="utf-8").splitlines()
+    assert "from_workshop" in lines
+    assert "998877" not in lines
+    assert "local" in lines
+
+
 def test_compatibility_flag(library: ModLibrary, game_root: Path) -> None:
     write_manifest(game_root / "Mods" / "old", "Old", "1.0", "old", extra="<gameVersion>1.1</gameVersion>")
     write_manifest(game_root / "Mods" / "ok", "Ok", "1.0", "ok", extra="<gameVersion>1.2</gameVersion>")

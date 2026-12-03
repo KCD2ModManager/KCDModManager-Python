@@ -78,6 +78,7 @@ class AppSettings:
     show_column_version: bool = True
     show_column_category: bool = True
     show_column_workshop: bool = True
+    show_column_folder: bool = True
     show_column_note: bool = False
     auto_scan_conflicts: bool = True
     start_in_tray: bool = False

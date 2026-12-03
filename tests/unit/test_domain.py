@@ -127,6 +127,18 @@ class TestModOrder:
         items[0].path = tmp_path / "Folder_Name"
         assert serialize_mod_order(items) == ["Folder_Name"]
 
+    def test_serialize_workshop_uses_manifest_id_not_folder(self, tmp_path: Path) -> None:
+        workshop = Mod(
+            id="cool_workshop_mod",
+            name="Cool",
+            path=tmp_path / "3141592",
+            number=1,
+            is_enabled=True,
+            is_workshop_mod=True,
+            workshop_id="3141592",
+        )
+        assert serialize_mod_order([workshop]) == ["cool_workshop_mod"]
+
     def test_apply_order_matches_folder_then_legacy_id(self, tmp_path: Path) -> None:
         folder_mod = Mod(id="legacy_id", name="A", path=tmp_path / "Actual_Folder", number=1)
         other = Mod(id="other", name="B", path=tmp_path / "other", number=2)
@@ -168,6 +180,8 @@ class TestModOrder:
         assert [m.id for m in ordered] == ["b", "a", "x"]
         assert [m.is_enabled for m in ordered] == [False, True, True]
         assert ordered[2].number == 0
+        assert ordered[2].missing_from_order
+        assert not ordered[0].missing_from_order
         from kcd_mod_manager.domain.mod_order import unlisted_mods
 
         assert [m.id for m in unlisted_mods(ordered)] == ["x"]

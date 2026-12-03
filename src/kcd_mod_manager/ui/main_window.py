@@ -972,6 +972,7 @@ class MainWindow(QMainWindow):
                 category=self.settings.show_column_category,
                 workshop=self.settings.show_column_workshop,
                 note=self.settings.show_column_note,
+                folder_column=self.settings.show_column_folder,
                 up_down=self.settings.row_show_up_down,
                 delete=self.settings.row_show_delete,
                 folder=self.settings.row_show_folder,
@@ -1279,22 +1280,25 @@ class MainWindow(QMainWindow):
         self.status(tr("LoadingModsText"))
         self._show_loading(True)
 
-        def work() -> tuple[Path | None, int]:
-            backup, size = self.session.startup_maintenance()
+        def work() -> tuple[Path | None, int, bool]:
+            backup, size, order_moved = self.session.startup_maintenance()
             self.session.reload()
             self.session.load_profiles()
             name = self.session.initial_profile_name()
             if name:
                 # Keep Mods/mod_order.txt as source of truth on startup; sync profile to it.
+                # apply_profile(False) keeps missing_from_order dirty so Apply shows immediately.
                 self.session.apply_profile(name, write_game_order=False)
-            return backup, size
+            else:
+                self.session.stage_unlisted_mods()
+            return backup, size, order_moved
 
         def done(result: object) -> None:
-            backup, size = result  # type: ignore[misc]
+            backup, size, order_moved = result  # type: ignore[misc]
             self._show_loading(False)
             self._watch_mods_folder()
             self.refresh_view()
-            self._after_mods_loaded(backup=backup, mods_size=size)
+            self._after_mods_loaded(backup=backup, mods_size=size, order_moved_aside=order_moved)
             if self.settings.auto_scan_conflicts:
                 # Let the list paint first; cold pak scans can take seconds.
                 QTimer.singleShot(CONFLICT_SCAN_DEFER_MS, self._deferred_conflict_scan)
@@ -1305,13 +1309,19 @@ class MainWindow(QMainWindow):
 
         self.tasks.run(work, done, failed)
 
-    def _after_mods_loaded(self, *, backup: Path | None = None, mods_size: int = 0) -> None:
+    def _after_mods_loaded(
+        self, *, backup: Path | None = None, mods_size: int = 0, order_moved_aside: bool = False
+    ) -> None:
         from kcd_mod_manager.infrastructure.fs import format_byte_size
 
         missing = self.session.stage_unlisted_mods()
+        if order_moved_aside:
+            dialogs.warn(self, tr("StatusModOrderMovedAside"))
         if missing:
             self.status(tr("StatusModsMissingFromOrder", missing))
             self.refresh_view()
+        elif order_moved_aside:
+            self.status(tr("StatusModOrderMovedAside"))
         elif backup is not None:
             self.status(tr("StatusStartupBackup", format_byte_size(mods_size), backup.name))
         else:

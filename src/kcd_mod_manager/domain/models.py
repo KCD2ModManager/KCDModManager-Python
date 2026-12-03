@@ -65,6 +65,8 @@ class Mod:
     update_checks_enabled: bool = True
     is_compatible: bool = True
     game_version: str | None = None
+    missing_from_order: bool = False
+    """True when the mod is on disk but not yet listed in the active order file (Apply pending)."""
 
     @property
     def has_category(self) -> bool:

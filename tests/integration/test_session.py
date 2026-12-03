@@ -61,6 +61,24 @@ def test_startup_profile_bind_preserves_game_order(session: ManagerSession) -> N
     assert set(synced.active_mods) == {"alpha", "beta", "gamma"}
 
 
+def test_startup_profile_bind_keeps_unlisted_dirty(session: ManagerSession) -> None:
+    """Mods missing from mod_order.txt must still mark Apply after startup profile sync."""
+    for mod_id in ("alpha", "beta"):
+        make_mod(session.mods_dir, mod_id)
+    make_mod(session.mods_dir, "delta")
+    (session.mods_dir / "mod_order.txt").write_text("alpha\nbeta\n", encoding="utf-8")
+    session.reload()
+    session.load_profiles()
+    assert any(m.id == "delta" and m.missing_from_order for m in session.mods)
+
+    session.apply_profile("Default", write_game_order=False)
+
+    assert session.order_dirty
+    delta = next(m for m in session.mods if m.id == "delta")
+    assert delta.missing_from_order
+    assert order_lines(session) == ["alpha", "beta"]
+
+
 def test_toggle_and_reorder_persist_to_profile_and_game(loaded: ManagerSession) -> None:
     gamma = loaded.mods[2]
     loaded.set_enabled(gamma, True)
@@ -231,11 +249,11 @@ def test_update_manifest_game_version(loaded: ManagerSession) -> None:
 
 
 def test_startup_backup(loaded: ManagerSession) -> None:
-    path, size = loaded.startup_maintenance()
+    path, size, moved = loaded.startup_maintenance()
     assert path is not None and (path / "alpha" / "mod.manifest").exists()
-    assert size >= 0
+    assert size >= 0 and moved is False
     loaded.settings.backup_on_startup = False
-    path2, _size2 = loaded.startup_maintenance()
+    path2, _size2, _moved2 = loaded.startup_maintenance()
     assert path2 is None
 
 

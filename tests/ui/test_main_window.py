@@ -115,8 +115,21 @@ def test_new_mod_folder_stages_order_apply(window: MainWindow, game_root: Path, 
     wait_idle(qtbot, window)
     assert window.session.order_dirty
     assert "delta" in {m.id for m in window.session.mods}
-    # After staging, unlisted mods are renumbered so Apply can write them.
+    # After staging, unlisted mods are renumbered so Apply can write them,
+    # but keep the Unsaved marker until Apply.
     assert all(m.number > 0 for m in window.session.mods)
+    assert next(m for m in window.session.mods if m.id == "delta").missing_from_order
+    assert window.apply_order_button.isVisibleTo(window)
+
+
+def test_load_game_stages_unlisted_without_reload(window: MainWindow, game_root: Path, qtbot: QtBot) -> None:
+    make_mod(game_root / "Mods", "delta")
+    (game_root / "Mods" / "mod_order.txt").write_text("alpha\nbeta\ngamma\n", encoding="utf-8")
+    assert window.session.game is not None
+    window.load_game(window.session.game)
+    wait_idle(qtbot, window)
+    assert window.session.order_dirty
+    assert next(m for m in window.session.mods if m.id == "delta").missing_from_order
     assert window.apply_order_button.isVisibleTo(window)
 
 

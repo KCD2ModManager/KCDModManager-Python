@@ -21,7 +21,14 @@ class OrderEntry:
 
 
 def order_key(mod: Mod) -> str:
-    """Identity written to ``mod_order.txt``: on-disk folder name, else ``Mod.id``."""
+    """Identity written to ``mod_order.txt``.
+
+    Local mods use the Mods/ folder name (what the game resolves under ``mods/``).
+    Workshop mods must use the manifest ``modid`` — Steam folder numbers are not
+    found by the game when ``mod_order.txt`` is present (see kcd.log ``not found``).
+    """
+    if mod.is_workshop_mod:
+        return mod.id
     if mod.path is not None:
         return mod.path.name
     return mod.id
@@ -92,19 +99,21 @@ def apply_order_entries(mods: list[Mod], entries: Sequence[OrderEntry]) -> list[
             continue
         mod.number = index
         mod.is_enabled = entry.enabled
+        mod.missing_from_order = False
         ordered.append(mod)
         seen.add(id(mod))
     for mod in mods:
         if id(mod) not in seen:
             mod.number = 0
             mod.is_enabled = True
+            mod.missing_from_order = True
             ordered.append(mod)
     return ordered
 
 
 def unlisted_mods(mods: Sequence[Mod]) -> list[Mod]:
-    """Mods discovered on disk but not listed in the active order file (``number == 0``)."""
-    return [m for m in mods if m.number == 0]
+    """Mods on disk that are not yet listed in the active order file."""
+    return [m for m in mods if m.missing_from_order or m.number == 0]
 
 
 def folder_name(mod: Mod) -> str:

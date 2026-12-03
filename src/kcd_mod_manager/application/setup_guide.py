@@ -51,6 +51,7 @@ def _apply_safe(settings: AppSettings) -> None:
     settings.create_backup = True
     settings.auto_scan_conflicts = True
     settings.show_column_version = True
+    settings.show_column_folder = True
     settings.show_column_category = True
     settings.show_column_workshop = True
     settings.show_column_note = False
@@ -71,6 +72,7 @@ def _apply_power(settings: AppSettings) -> None:
     settings.is_dev_mode = True
     settings.auto_scan_conflicts = True
     settings.show_column_version = True
+    settings.show_column_folder = True
     settings.show_column_category = True
     settings.show_column_workshop = True
     settings.show_column_note = True

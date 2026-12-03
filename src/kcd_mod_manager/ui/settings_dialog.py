@@ -334,6 +334,13 @@ class SettingsDialog(QDialog):
         )
         self._toggle_row(
             layout,
+            "show_column_folder",
+            tr("SettingsColumnFolder"),
+            tr("SettingsColumnFolderDesc"),
+            "folder",
+        )
+        self._toggle_row(
+            layout,
             "show_column_category",
             tr("SettingsColumnCategory"),
             tr("SettingsColumnCategoryDesc"),
@@ -602,6 +609,7 @@ class SettingsDialog(QDialog):
             "enable_file_renaming",
             "compact_mod_list",
             "show_column_version",
+            "show_column_folder",
             "show_column_category",
             "show_column_workshop",
             "show_column_note",

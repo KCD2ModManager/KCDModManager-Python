@@ -1,0 +1,15 @@
+---
+description: Project conventions — follow AGENTS.md for layout, tests, i18n, release
+alwaysApply: true
+---
+
+# KCD Mod Manager (Python)
+
+Read and follow [AGENTS.md](../../AGENTS.md) before implementing features or releasing.
+
+- Layers: `ui` → `application` → `infrastructure` / `domain`; no Qt below `ui`.
+- Checks: `uv run ruff format` / `ruff check` / `pyright` / `pytest -q` before push.
+- User strings: `tr(...)` + keys in `en`/`de`/`fr`/`zh` i18n JSON.
+- Changelog: one Unreleased bullet per user-visible change.
+- Order file: stage in session; write only via Apply — never silent overwrite.
+- Release only when asked: bump `__version__`, `pyproject.toml`, `uv.lock`; move Unreleased → `[X.Y.Z]`; tag `vX.Y.Z` and push (triggers GitHub + Nexus).

@@ -64,7 +64,7 @@ class OrderFileManager:
         return read_order_file(self.active_file(mods_dir, mod_order_enabled))
 
     def write(self, mods_dir: Path, mods: Iterable[Mod], mod_order_enabled: bool) -> Path:
-        """Write the order to the active file; with the setting off, ``mod_order.txt`` is removed."""
+        """Write the order to the active file; with the setting off, ``mod_order.txt`` is moved aside."""
         with self._lock:
             mods_dir.mkdir(parents=True, exist_ok=True)
             target = self.active_file(mods_dir, mod_order_enabled)
@@ -72,6 +72,10 @@ class OrderFileManager:
             if not mod_order_enabled:
                 main = mods_dir / MOD_ORDER_FILE
                 if main.exists():
+                    try:
+                        self._save_safety_copy(main)
+                    except OSError as exc:
+                        log.warning("Could not safety-copy %s before removal: %s", main, exc)
                     main.unlink()
             return target
 
@@ -89,8 +93,15 @@ class OrderFileManager:
             elif main.exists():
                 self._move(main, backup)
 
-    def consolidate(self, enabled: bool, mods_dir: Path) -> None:
-        """Repair inconsistent states on startup. Failures are logged, never raised."""
+    def consolidate(self, enabled: bool, mods_dir: Path) -> bool:
+        """Repair inconsistent states on startup. Failures are logged, never raised.
+
+        Returns True when the game-visible ``mod_order.txt`` was moved aside because the
+        setting is off (so callers can tell the user — never a silent surprise delete).
+        When both main and backup exist with the setting off, the main file wins: its
+        contents replace the backup after a safety copy of the old backup.
+        """
+        moved_aside = False
         with self._lock:
             main = mods_dir / MOD_ORDER_FILE
             backup = mods_dir / MOD_ORDER_BACKUP_FILE
@@ -100,11 +111,14 @@ class OrderFileManager:
                     self._move(backup, main)
                 elif not enabled and main_exists and not backup_exists:
                     self._move(main, backup)
+                    moved_aside = True
                 elif not enabled and main_exists and backup_exists:
-                    self._save_safety_copy(main)
-                    main.unlink()
+                    self._save_safety_copy(backup)
+                    self._move(main, backup)
+                    moved_aside = True
             except OSError as exc:
                 log.error("Consolidating mod order files failed: %s", exc)
+        return moved_aside
 
     def backup_active(self, mods_dir: Path, mod_order_enabled: bool) -> Path | None:
         """Snapshot the current order file into the safety folder. ``None`` if nothing to copy."""

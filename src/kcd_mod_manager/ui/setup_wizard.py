@@ -225,6 +225,8 @@ class SetupWizard(QDialog):
     def _columns(self, layout: QVBoxLayout) -> None:
         self.col_version = QCheckBox(tr("SettingsColumnVersion"))
         self.col_version.setChecked(self.settings.show_column_version)
+        self.col_folder = QCheckBox(tr("SettingsColumnFolder"))
+        self.col_folder.setChecked(self.settings.show_column_folder)
         self.col_category = QCheckBox(tr("SettingsColumnCategory"))
         self.col_category.setChecked(self.settings.show_column_category)
         self.col_workshop = QCheckBox(tr("SettingsColumnWorkshop"))
@@ -233,6 +235,7 @@ class SetupWizard(QDialog):
         self.col_note.setChecked(self.settings.show_column_note)
         for box, attr in (
             (self.col_version, "show_column_version"),
+            (self.col_folder, "show_column_folder"),
             (self.col_category, "show_column_category"),
             (self.col_workshop, "show_column_workshop"),
             (self.col_note, "show_column_note"),

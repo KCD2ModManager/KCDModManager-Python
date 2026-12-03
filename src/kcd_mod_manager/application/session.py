@@ -151,13 +151,15 @@ class ManagerSession:
         self.selected_profile = None
 
     # ------------------------------------------------------------------ loading
-    def startup_maintenance(self) -> tuple[Path | None, int]:
+    def startup_maintenance(self) -> tuple[Path | None, int, bool]:
         """Repair order files and create the startup backup (if enabled).
 
-        Returns ``(backup_path_or_none, mods_folder_size_bytes)``.
+        Returns ``(backup_path_or_none, mods_folder_size_bytes, order_file_moved_aside)``.
+        ``order_file_moved_aside`` is True when ``mod_order.txt`` was renamed away because
+        the "create mod order file" setting is off.
         """
         mods_dir = self.mods_dir
-        self.order_files.consolidate(self.settings.mod_order_enabled, mods_dir)
+        order_moved = self.order_files.consolidate(self.settings.mod_order_enabled, mods_dir)
         size = directory_size_bytes(mods_dir) if mods_dir.is_dir() else 0
         backup: Path | None = None
         if self.settings.backup_on_startup and self.settings.create_backup:
@@ -165,7 +167,7 @@ class ManagerSession:
                 backup = self.library.create_backup(mods_dir, self.settings.backup_max_count)
             except OSError as exc:
                 log.error("Startup backup failed: %s", exc)
-        return backup, size
+        return backup, size, order_moved
 
     def reload(self) -> None:
         install = self.install
@@ -182,6 +184,8 @@ class ManagerSession:
         missing = unlisted_mods(self.mods)
         if not missing:
             return 0
+        for mod in missing:
+            mod.missing_from_order = True
         self._mark_order_dirty()
         return len(missing)
 
@@ -294,15 +298,25 @@ class ManagerSession:
                 self.mods = apply_order_entries(self.mods, entries)
             self.mods = prof.apply_profile(self.mods, profile)
             self.order_files.write(self.mods_dir, self.mods, self.settings.mod_order_enabled)
+            for mod in self.mods:
+                mod.missing_from_order = False
+            self.order_dirty = False
+            self._order_snapshot = None
         else:
             # Game file (or first-run preserve) wins: refresh profile snapshot from current mods.
+            # Keep missing_from_order so Apply still lights up for mods not in mod_order.txt.
+            pending = [m for m in self.mods if m.missing_from_order or m.number == 0]
+            for mod in pending:
+                mod.missing_from_order = True
             renumber(self.mods)
             synced = prof.snapshot(name, self.mods, profile)
             self.profile_store.save(self.game, synced)
             self.profile_store.write_order(self.game, name, self.mods)
             self.profiles = self.profile_store.list(self.game)
-        self.order_dirty = False
-        self._order_snapshot = None
+            self.order_dirty = False
+            self._order_snapshot = None
+            if pending:
+                self._mark_order_dirty()
         self.selected_profile = name
         self.settings.set_last_used_profile(self.game, name)
         self.save_settings()
@@ -402,6 +416,8 @@ class ManagerSession:
             self.save_profile()
         else:
             self.order_files.write(self.mods_dir, self.mods, self.settings.mod_order_enabled)
+        for mod in self.mods:
+            mod.missing_from_order = False
         self.order_dirty = False
         self._order_snapshot = None
 
