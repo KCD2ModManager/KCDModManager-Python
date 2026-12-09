@@ -35,10 +35,6 @@ _NAME_MAP: dict[str, str] = {
     "CreateBackup": "create_backup",
     "EnableUpdateNotifications": "enable_update_notifications",
     "DontAskForNexusLogin": "dont_ask_for_nexus_login",
-    "NexusUsername": "nexus_username",
-    "NexusIsPremium": "nexus_is_premium",
-    "NexusUserEmail": "nexus_user_email",
-    "NexusUserID": "nexus_user_id",
     "BackupOnChange": "backup_on_change",
     "BackupMaxCount": "backup_max_count",
     "BackupOnStartup": "backup_on_startup",
@@ -57,8 +53,6 @@ _NAME_MAP: dict[str, str] = {
 class LegacyImport:
     source: Path
     settings: AppSettings
-    nexus_token: str | None
-    """The Nexus API key found in the legacy file; callers move it into the credential store."""
 
 
 def legacy_config_root() -> Path | None:
@@ -109,6 +103,5 @@ def import_legacy_settings(root: Path | None = None) -> LegacyImport | None:
     if settings.backup_max_count <= 0:
         settings.backup_max_count = AppSettings().backup_max_count
     settings.imported_from_legacy = True
-    token = values.get("NexusUserToken") or None
     log.info("Imported settings from legacy manager (%s)", path.parent.name)
-    return LegacyImport(source=path, settings=settings, nexus_token=token)
+    return LegacyImport(source=path, settings=settings)

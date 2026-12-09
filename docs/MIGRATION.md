@@ -104,7 +104,7 @@ On Linux there is no WPF configuration, so the app starts with defaults.
 | Conflict detector, ignore list, only-enabled option, cancel | ported | `test_session.py::test_conflict_scan`, UI startup test |
 | Update manifest gameVersion (selected/all) | ported | `test_session.py::test_update_manifest_game_version` |
 | Backups (startup/on demand, max count) | ported | `test_library.py::test_backup_and_prune`, `test_session.py::test_startup_backup` |
-| Nexus SSO login/logout, premium badge | ported | `test_nexus.py` (HTTP mocked; SSO protocol not exercised against the live server) |
+| Nexus login/logout, premium badge | replaced: OAuth 2.0 + PKCE instead of SSO/API key | `test_nexus.py`, `test_nexus_oauth.py` (HTTP mocked; not exercised against the live server) |
 | Update checks (single/all), premium download+install, non-premium opens page | ported | `test_nexus.py`, `test_migration.py::test_update_install_keeps_enabled_state_and_mod_number` |
 | Endorse, visit website | ported | `test_nexus.py::test_endorse_uses_post` |
 | App update notification | ported | `test_nexus.py::test_app_update_check` |

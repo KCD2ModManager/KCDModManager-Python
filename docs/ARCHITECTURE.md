@@ -6,7 +6,7 @@ below `ui` imports Qt.
 ```
 ui/              PySide6 widgets, item model + delegate, dialogs, theme, background tasks
 application/     ManagerSession (all user operations), ModLibrary, NexusAccount, AppSettings
-infrastructure/  files, JSON stores, archives, Steam/GOG detection, Nexus HTTP/SSO, OS actions
+infrastructure/  files, JSON stores, archives, Steam/GOG detection, Nexus HTTP/OAuth, OS actions
 domain/          pure data + rules: models, load order, manifests, versions, categories, profiles
 ```
 
@@ -29,7 +29,7 @@ future CLI) can use the same wiring.
 | `infrastructure/archives.py` | zip (zip-slip safe), 7z (py7zr), rar (rarfile + external tool) |
 | `infrastructure/steam.py`, `game_detection.py`, `pe_version.py` | finding games and their version |
 | `infrastructure/conflict_scanner.py` | `.pak` listing cache and overlap detection |
-| `infrastructure/nexus.py`, `nexus_sso.py`, `app_updates.py` | Nexus v1 API, SSO websocket, GitHub release check |
+| `infrastructure/nexus.py`, `nexus_oauth.py`, `app_updates.py` | Nexus v1 API (Bearer token), OAuth 2.0 + PKCE login with loopback callback and token refresh, GitHub release check |
 | `infrastructure/credentials.py` | keyring storage with a 0600 file fallback |
 | `infrastructure/platform_actions.py` | open folders/URLs, launch the game (direct on Windows, Steam on Linux) |
 | `infrastructure/legacy_import.py` | one-time, read-only import of the WPF `user.config` |

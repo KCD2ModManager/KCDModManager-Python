@@ -166,7 +166,7 @@
   "ErrorModFolderExists": "已存在使用新 ID 的模组文件夹。请选择其他名称。",
   "ErrorModFolderNotExists": "模组文件夹不存在或未指定。",
   "ErrorModNumberMissing": "模组编号缺失或无效。",
-  "ErrorNexusApiKeyMissing": "未配置 Nexus API 密钥。请先登录 Nexus Mods。",
+  "ErrorNexusApiKeyMissing": "尚未登录 Nexus Mods。请先登录。",
   "ErrorNoGameSelected": "严重错误：无法选择游戏。",
   "ErrorNoModSelected": "未选择模组。",
   "ErrorProfileNotFound": "未找到配置“{0}”",
@@ -206,7 +206,7 @@
   "InfoModDeleted": "已删除模组：{0}",
   "InfoModOrderSaved": "模组顺序已保存到 {0}。",
   "InfoNotLoggedIn": "未登录 Nexus Mods",
-  "InsecureCredentialWarning": "没有可用的系统密钥环。Nexus API 密钥保存在只有你的用户帐户可以读取的文件中。",
+  "InsecureCredentialWarning": "没有可用的系统密钥环。你的 Nexus Mods 登录信息保存在只有你的用户帐户可以读取的文件中。",
   "InvalidManifestPrompt": "mod.manifest 文件无效。是否尝试生成新的清单？",
   "InvalidManifestTitle": "清单无效",
   "KCD1DisplayName": "Kingdom Come: Deliverance",
@@ -569,5 +569,6 @@
   "SettingsConflictFilterTitle": "冲突快速筛选",
   "SettingsConflictFilterDesc": "筛选冲突时显示全部参与者或仅落败者。",
   "ConflictFilterAll": "全部冲突模组",
-  "ConflictFilterLosers": "仅落败者"
+  "ConflictFilterLosers": "仅落败者",
+  "NexusLoginPortBusy": "无法开始 Nexus Mods 登录，因为端口 {0} 已被其他程序占用。请关闭该程序后重试。"
 }

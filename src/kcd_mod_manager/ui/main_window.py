@@ -100,7 +100,7 @@ from kcd_mod_manager.infrastructure.nexus import (
     mod_files_page_url,
     mod_page_url,
 )
-from kcd_mod_manager.infrastructure.nexus_sso import SsoCancelled
+from kcd_mod_manager.infrastructure.nexus_oauth import CALLBACK_PORT, OAuthCancelled, OAuthPortBusy
 from kcd_mod_manager.infrastructure.platform_actions import (
     LaunchError,
     is_game_running,
@@ -1190,7 +1190,7 @@ class MainWindow(QMainWindow):
         if self.ctx.settings_recovered:
             QTimer.singleShot(0, lambda: dialogs.warn(self, tr("SettingsRecovered")))
         if not self.ctx.credentials.is_secure and self.ctx.nexus.is_logged_in:
-            log.warning("Nexus API key is stored in a file because no keyring is available")
+            log.warning("Nexus login tokens are stored in a file because no keyring is available")
         QTimer.singleShot(0, self._run_startup_guides)
         if self.online:
             self._startup_online_checks()
@@ -2554,7 +2554,9 @@ class MainWindow(QMainWindow):
 
         def failed(exc: BaseException) -> None:
             busy.accept()
-            if not isinstance(exc, SsoCancelled):
+            if isinstance(exc, OAuthPortBusy):
+                dialogs.error(self, tr("NexusLoginPortBusy", CALLBACK_PORT))
+            elif not isinstance(exc, OAuthCancelled):
                 self._task_failed(exc)
 
         self.tasks.run(lambda: self.ctx.nexus.login(open_url, cancel), done, failed, serial=False)

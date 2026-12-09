@@ -166,7 +166,7 @@
   "ErrorModFolderExists": "A mod folder with the new ID already exists. Please choose a different name.",
   "ErrorModFolderNotExists": "The mod folder does not exist or is not specified.",
   "ErrorModNumberMissing": "Mod number is missing or invalid.",
-  "ErrorNexusApiKeyMissing": "Nexus API Key not configured. Please log in to Nexus Mods first.",
+  "ErrorNexusApiKeyMissing": "Not logged in to Nexus Mods. Please log in first.",
   "ErrorNoGameSelected": "Critical error: No game could be selected.",
   "ErrorNoModSelected": "No mod selected.",
   "ErrorProfileNotFound": "Profile '{0}' not found",
@@ -206,7 +206,7 @@
   "InfoModDeleted": "Deleted mod: {0}",
   "InfoModOrderSaved": "Mod order saved to {0}.",
   "InfoNotLoggedIn": "Not logged in to Nexus Mods",
-  "InsecureCredentialWarning": "No system keyring is available. The Nexus API key is stored in a file that only your user account can read.",
+  "InsecureCredentialWarning": "No system keyring is available. Your Nexus Mods login is stored in a file that only your user account can read.",
   "InvalidManifestPrompt": "The mod.manifest file is invalid. Do you want to attempt to generate a new manifest?",
   "InvalidManifestTitle": "Invalid Manifest",
   "KCD1DisplayName": "Kingdom Come: Deliverance",
@@ -569,5 +569,6 @@
   "SettingsConflictFilterTitle": "Conflicts quick-filter",
   "SettingsConflictFilterDesc": "When filtering to conflicts, show all participants or only losers.",
   "ConflictFilterAll": "All conflicting mods",
-  "ConflictFilterLosers": "Losers only"
+  "ConflictFilterLosers": "Losers only",
+  "NexusLoginPortBusy": "The Nexus Mods login could not start because port {0} is in use by another program. Close it and try again."
 }

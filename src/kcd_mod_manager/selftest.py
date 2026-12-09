@@ -70,7 +70,7 @@ def run_self_test(report: Path | None = None) -> int:
         return str(len(names))
 
     check("icons", svg_icons)
-    for module in ("py7zr", "rarfile", "httpx", "keyring", "websockets", "kcd_mod_manager.ui.main_window"):
+    for module in ("py7zr", "rarfile", "httpx", "keyring", "kcd_mod_manager.ui.main_window"):
         check(module, lambda m=module: bool(importlib.import_module(m)))
 
     def keyring_backend() -> str:

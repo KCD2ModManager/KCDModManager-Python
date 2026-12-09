@@ -158,7 +158,7 @@
   "ErrorModFolderExists": "Ein Mod-Ordner mit der neuen ID existiert bereits. Bitte wählen Sie einen anderen Namen.",
   "ErrorModFolderNotExists": "Der Mod-Ordner existiert nicht oder ist nicht angegeben.",
   "ErrorModNumberMissing": "Mod-Nummer fehlt oder ist ungültig.",
-  "ErrorNexusApiKeyMissing": "Nexus API-Schlüssel nicht konfiguriert. Bitte zuerst bei Nexus Mods anmelden.",
+  "ErrorNexusApiKeyMissing": "Nicht bei Nexus Mods angemeldet. Bitte zuerst anmelden.",
   "ErrorNoGameSelected": "Kritischer Fehler: Kein Spiel konnte ausgewählt werden.",
   "ErrorNoModSelected": "Kein Mod ausgewählt.",
   "ErrorOpeningFolder": "Fehler beim Öffnen des Ordners: {0}",
@@ -195,7 +195,7 @@
   "InfoModEndorsed": "Mod erfolgreich empfohlen!",
   "InfoModOrderSaved": "Mod-Reihenfolge gespeichert in {0}.",
   "InfoNotLoggedIn": "Nicht bei Nexus Mods angemeldet",
-  "InsecureCredentialWarning": "Kein System-Schlüsselbund verfügbar. Der Nexus-API-Schlüssel wird in einer Datei gespeichert, die nur Ihr Benutzerkonto lesen kann.",
+  "InsecureCredentialWarning": "Kein System-Schlüsselbund verfügbar. Ihre Nexus-Mods-Anmeldung wird in einer Datei gespeichert, die nur Ihr Benutzerkonto lesen kann.",
   "InvalidManifestPrompt": "Die Datei mod.manifest ist ungültig. Soll versucht werden, ein neues Manifest zu erzeugen?",
   "InvalidManifestTitle": "Ungültiges Manifest",
   "KCD1DisplayName": "Kingdom Come: Deliverance",
@@ -562,5 +562,6 @@
   "SettingsConflictFilterTitle": "Konflikt-Schnellfilter",
   "SettingsConflictFilterDesc": "Bei Konflikt-Filter: alle Beteiligten oder nur Verlierer.",
   "ConflictFilterAll": "Alle konfliktierenden Mods",
-  "ConflictFilterLosers": "Nur Verlierer"
+  "ConflictFilterLosers": "Nur Verlierer",
+  "NexusLoginPortBusy": "Die Nexus-Mods-Anmeldung konnte nicht starten, weil Port {0} von einem anderen Programm belegt ist. Schließen Sie es und versuchen Sie es erneut."
 }

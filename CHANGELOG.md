@@ -9,6 +9,10 @@ headings, links or formatting, matching the existing changelog on the mod pages.
 
 ## [Unreleased]
 
+- Nexus Mods login now uses OAuth 2.0 with PKCE in your browser; the legacy SSO / personal API key login is removed
+- Nexus login tokens are stored in the system keyring and renewed automatically; a revoked login signs you out
+- After updating, log in to Nexus Mods once more (old API keys are deleted and no longer imported from the old manager)
+
 ## [5.8.1]
 
 - Drag multi-select no longer makes the list jump when sorted by name/folder (bulk bar overlays the list instead of resizing it)

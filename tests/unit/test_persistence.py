@@ -266,9 +266,9 @@ def test_legacy_import_picks_newest_config(tmp_path: Path) -> None:
     assert result is not None
     s = result.settings
     assert (s.ask_on_delete, s.is_dark_mode, s.backup_max_count, s.language) == (False, True, 7, "de")
-    assert s.game_path_kcd2 == "D:\\Games\\KCD2" and s.nexus_user_id == 12345
+    assert s.game_path_kcd2 == "D:\\Games\\KCD2" and s.nexus_user_id == 0  # no account without a login
     assert not s.conflict_detector_only_enabled_mods
-    assert result.nexus_token == "SECRET-TOKEN-VALUE"
+    assert "SECRET-TOKEN-VALUE" not in repr(result)  # legacy API keys are not imported
     assert s.imported_from_legacy
     assert new.read_bytes() == before  # read-only
 

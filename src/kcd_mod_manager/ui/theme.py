@@ -468,9 +468,7 @@ class RoundScrollStyle(QProxyStyle):
         sub_control: QStyle.SubControl,
         widget: QWidget | None = None,
     ) -> QRect:
-        if control is not QStyle.ComplexControl.CC_ScrollBar or not isinstance(
-            option, QStyleOptionSlider
-        ):
+        if control is not QStyle.ComplexControl.CC_ScrollBar or not isinstance(option, QStyleOptionSlider):
             return QRect(super().subControlRect(control, option, sub_control, widget))  # type: ignore[arg-type]
         # Layout without arrow buttons — Fusion still reserves arrow space in its
         # slider math even when those subcontrols are empty, which yields a hairline thumb.

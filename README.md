@@ -20,7 +20,7 @@ in Python + PySide6 and works with the same data (profiles, categories, notes, l
 - Profiles per game (create, duplicate, delete, save; the last used profile is remembered).
 - Categories (manage, assign, filter, sort by category), search, sort by load order/title/category.
 - Conflict detector (scans `.pak` contents, with cancel and an "ignore this mod" option).
-- Nexus Mods: SSO login, update checks, premium one-click updates, endorse, open mod page.
+- Nexus Mods: OAuth login (browser, PKCE), update checks, premium one-click updates, endorse, open mod page.
 - Steam Workshop mods are listed and can be ordered, but their files are never modified.
 - Mods backups (on startup or on demand, with automatic pruning), and a game manifest `gameVersion` updater.
 - Self-updating: new manager versions are downloaded, checksum-verified and installed on request
