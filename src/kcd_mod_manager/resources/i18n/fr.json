@@ -570,5 +570,9 @@
   "SettingsConflictFilterDesc": "Tous les participants ou seulement les perdants.",
   "ConflictFilterAll": "Tous les mods en conflit",
   "ConflictFilterLosers": "Perdants seulement",
-  "NexusLoginPortBusy": "La connexion à Nexus Mods n’a pas pu démarrer car le port {0} est utilisé par un autre programme. Fermez-le et réessayez."
+  "NexusLoginPortBusy": "La connexion à Nexus Mods n’a pas pu démarrer car le port {0} est utilisé par un autre programme. Fermez-le et réessayez.",
+  "DontShowAgain": "Ne plus afficher",
+  "SettingsResetNoticesTitle": "Messages masqués",
+  "SettingsResetNoticesDesc": "Réafficher les messages masqués avec « Ne plus afficher ».",
+  "SettingsResetNoticesButton": "Réafficher les messages"
 }

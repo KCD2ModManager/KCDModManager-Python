@@ -283,6 +283,16 @@ class SettingsDialog(QDialog):
             tr("SettingsTipOfDayDesc"),
             "info",
         )
+        self.reset_notices = QPushButton(tr("SettingsResetNoticesButton"))
+        self.reset_notices.setMinimumHeight(32)
+        self.reset_notices.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        self.reset_notices.setEnabled(bool(self.settings.hidden_notices))
+        self.reset_notices.clicked.connect(self._reset_notices)
+        layout.addWidget(
+            SettingRow(
+                tr("SettingsResetNoticesTitle"), tr("SettingsResetNoticesDesc"), self.reset_notices, "history"
+            )
+        )
         self._section(layout, tr("SettingsSectionHotkeys"))
         self.hotkey_apply = QLineEdit(self.settings.hotkey_apply)
         self.hotkey_apply.editingFinished.connect(self._hotkeys_changed)
@@ -297,6 +307,11 @@ class SettingsDialog(QDialog):
         layout.addWidget(
             SettingRow(tr("SettingsVersionTitle"), f"KCD Mod Manager {__version__}", None, "info")
         )
+
+    def _reset_notices(self) -> None:
+        self.settings.hidden_notices.clear()
+        self.reset_notices.setEnabled(False)
+        self.hooks.save()
 
     def _appearance_page(self, layout: QVBoxLayout) -> None:
         self._toggle_row(

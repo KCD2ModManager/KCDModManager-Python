@@ -142,6 +142,7 @@ class MessageDialog(QDialog):
         title: str,
         message: str,
         buttons: Sequence[str] = ("OKButton",),
+        dont_show_again: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
@@ -159,7 +160,11 @@ class MessageDialog(QDialog):
             button = _dialog_button(tr(key), primary=index == 0)
             button.clicked.connect(lambda _=False, i=index: self._clicked(i))
             widgets.append(button)
-        _add_buttons(footer, *widgets)
+        self.dont_show_again: QCheckBox | None = None
+        if dont_show_again:
+            self.dont_show_again = QCheckBox(tr("DontShowAgain"), self)
+            self.dont_show_again.setCursor(Qt.CursorShape.PointingHandCursor)
+        _add_buttons(footer, *widgets, leading=self.dont_show_again)
 
     def _clicked(self, index: int) -> None:
         self.clicked_index = index
@@ -176,6 +181,14 @@ def warn(parent: QWidget | None, message: str, title: str | None = None) -> None
 
 def error(parent: QWidget | None, message: str, title: str | None = None) -> None:
     MessageDialog(parent, "error", title or tr("DialogTitleError"), message).exec()
+
+
+def notice(parent: QWidget | None, message: str, title: str | None = None, kind: str = "info") -> bool:
+    """Informational pop-up with a "Don't show again" box; returns whether it was ticked."""
+    default_title = tr("DialogTitleWarning") if kind == "warning" else tr("DialogTitleInformation")
+    dialog = MessageDialog(parent, kind, title or default_title, message, dont_show_again=True)
+    dialog.exec()
+    return dialog.dont_show_again is not None and dialog.dont_show_again.isChecked()
 
 
 def confirm(parent: QWidget | None, message: str, title: str | None = None) -> bool:

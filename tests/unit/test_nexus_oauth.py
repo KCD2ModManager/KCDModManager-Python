@@ -96,9 +96,12 @@ def test_full_login_exchanges_code_with_verifier() -> None:
     pages: list[httpx.Response] = []
     challenges: list[str] = []
 
+    answered = threading.Event()
+
     def respond(query: dict[str, str]) -> None:
         challenges.append(query["code_challenge"])
         pages.append(callback(port, {"code": "THECODE", "state": query["state"]}))
+        answered.set()
 
     tokens = run_login(port, respond, token_endpoint(seen))
     assert (tokens.access_token, tokens.refresh_token) == ("AT", "RT")
@@ -111,7 +114,7 @@ def test_full_login_exchanges_code_with_verifier() -> None:
     digest = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     assert challenges == [digest]
     assert "client_secret" not in form
-    assert pages[0].status_code == 200
+    assert answered.wait(5) and pages[0].status_code == 200
 
 
 def test_login_rejects_a_wrong_state() -> None:

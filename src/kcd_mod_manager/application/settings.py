@@ -90,6 +90,8 @@ class AppSettings:
     quiet_mode: bool = False
     """Skip non-critical confirmation dialogs (deletes, stop game, destructive order changes still ask)."""
     tips_shown_count: int = 0
+    hidden_notices: list[str] = field(default_factory=list)
+    """Keys of informational pop-ups the user chose not to see again."""
     settings_intro_version: int = 0
     last_seen_app_version: str = ""
     pinned_menu_actions: list[str] = field(default_factory=default_pinned_menu_actions)
@@ -182,6 +184,13 @@ class AppSettings:
         else:
             self.launch_via_store_kcd2 = value
         self.launch_via_store = value
+
+    def is_notice_hidden(self, key: str) -> bool:
+        return key in self.hidden_notices
+
+    def hide_notice(self, key: str) -> None:
+        if key not in self.hidden_notices:
+            self.hidden_notices.append(key)
 
     def clear_nexus_account(self) -> None:
         self.nexus_username = ""

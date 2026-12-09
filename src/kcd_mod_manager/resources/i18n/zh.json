@@ -570,5 +570,9 @@
   "SettingsConflictFilterDesc": "筛选冲突时显示全部参与者或仅落败者。",
   "ConflictFilterAll": "全部冲突模组",
   "ConflictFilterLosers": "仅落败者",
-  "NexusLoginPortBusy": "无法开始 Nexus Mods 登录，因为端口 {0} 已被其他程序占用。请关闭该程序后重试。"
+  "NexusLoginPortBusy": "无法开始 Nexus Mods 登录，因为端口 {0} 已被其他程序占用。请关闭该程序后重试。",
+  "DontShowAgain": "不再显示",
+  "SettingsResetNoticesTitle": "已隐藏的提示",
+  "SettingsResetNoticesDesc": "重新显示你通过“不再显示”关闭的提示。",
+  "SettingsResetNoticesButton": "重新显示提示"
 }

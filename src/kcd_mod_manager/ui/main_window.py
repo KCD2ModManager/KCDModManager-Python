@@ -1216,7 +1216,8 @@ class MainWindow(QMainWindow):
             self.session.save_settings()
         tip = tip_key_for_launch(self.settings)
         if tip:
-            dialogs.info(self, tr(tip), tr("TipOfDayTitle"))
+            if dialogs.notice(self, tr(tip), tr("TipOfDayTitle")):
+                self.settings.tip_of_day_enabled = False
             consume_tip(self.settings)
             self.session.save_settings()
         if self.settings.start_in_tray:
@@ -1331,7 +1332,7 @@ class MainWindow(QMainWindow):
 
         missing = self.session.stage_unlisted_mods()
         if order_moved_aside:
-            dialogs.warn(self, tr("StatusModOrderMovedAside"))
+            self._notice("StatusModOrderMovedAside", kind="warning")
         if missing:
             self.status(tr("StatusModsMissingFromOrder", missing))
             self.refresh_view()
@@ -1363,6 +1364,14 @@ class MainWindow(QMainWindow):
         if not self.settings.auto_scan_conflicts:
             return
         self.scan_conflicts()
+
+    def _notice(self, key: str, kind: str = "info") -> None:
+        """Show an informational pop-up unless the user ticked "Don't show again" for it before."""
+        if self.settings.is_notice_hidden(key):
+            return
+        if dialogs.notice(self, tr(key), kind=kind):
+            self.settings.hide_notice(key)
+            self.session.save_settings()
 
     def _task_failed(self, exc: BaseException, key: str | None = None) -> None:
         log.error("Task failed: %s", exc, exc_info=exc)
@@ -2262,9 +2271,9 @@ class MainWindow(QMainWindow):
         self.status(tr("StatusGameStarted"))
         QTimer.singleShot(600, self._refresh_game_running)
         if not result.arguments_applied and result.method.startswith("steam"):
-            dialogs.info(self, tr("SteamUrlNoArgs"))
+            self._notice("SteamUrlNoArgs")
         elif not result.arguments_applied and result.method == "epic":
-            dialogs.info(self, tr("EpicLaunchArgsHint"))
+            self._notice("EpicLaunchArgsHint")
 
     @staticmethod
     def _is_missing_volume_error(exc: BaseException) -> bool:
@@ -2550,7 +2559,7 @@ class MainWindow(QMainWindow):
             self._refresh_account()
             self.status(tr("InfoLoggedInAs", self.ctx.nexus.username))
             if not self.ctx.credentials.is_secure:
-                dialogs.warn(self, tr("InsecureCredentialWarning"))
+                self._notice("InsecureCredentialWarning", kind="warning")
 
         def failed(exc: BaseException) -> None:
             busy.accept()

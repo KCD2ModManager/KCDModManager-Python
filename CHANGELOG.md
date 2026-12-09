@@ -12,6 +12,8 @@ headings, links or formatting, matching the existing changelog on the mod pages.
 - Nexus Mods login now uses OAuth 2.0 with PKCE in your browser; the legacy SSO / personal API key login is removed
 - Nexus login tokens are stored in the system keyring and renewed automatically; a revoked login signs you out
 - After updating, log in to Nexus Mods once more (old API keys are deleted and no longer imported from the old manager)
+- Hint pop-ups (Steam/Epic launch arguments, tip of the day, mod order moved aside, insecure login storage) have a "Don't show this again" box; Settings → General can show them again
+- KCD1: mods whose folder uses "_" (e.g. Better_Lockpicking) are no longer renamed to a name with spaces when file renaming is on, so they stay in mod_order.txt
 
 ## [5.8.1]
 

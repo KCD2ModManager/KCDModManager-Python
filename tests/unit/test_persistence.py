@@ -275,3 +275,14 @@ def test_legacy_import_picks_newest_config(tmp_path: Path) -> None:
 
 def test_legacy_import_absent(tmp_path: Path) -> None:
     assert import_legacy_settings(tmp_path / "missing") is None
+
+
+def test_hidden_notices_persist(tmp_path: Path) -> None:
+    store = SettingsStore(tmp_path / "settings.json")
+    settings = AppSettings()
+    assert not settings.is_notice_hidden("SteamUrlNoArgs")
+    settings.hide_notice("SteamUrlNoArgs")
+    settings.hide_notice("SteamUrlNoArgs")
+    store.save(settings)
+    loaded = store.load()
+    assert loaded.hidden_notices == ["SteamUrlNoArgs"] and loaded.is_notice_hidden("SteamUrlNoArgs")

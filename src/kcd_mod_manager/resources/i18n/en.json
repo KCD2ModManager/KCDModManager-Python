@@ -570,5 +570,9 @@
   "SettingsConflictFilterDesc": "When filtering to conflicts, show all participants or only losers.",
   "ConflictFilterAll": "All conflicting mods",
   "ConflictFilterLosers": "Losers only",
-  "NexusLoginPortBusy": "The Nexus Mods login could not start because port {0} is in use by another program. Close it and try again."
+  "NexusLoginPortBusy": "The Nexus Mods login could not start because port {0} is in use by another program. Close it and try again.",
+  "DontShowAgain": "Don't show this again",
+  "SettingsResetNoticesTitle": "Hidden hints",
+  "SettingsResetNoticesDesc": "Show the hints you turned off with “Don't show this again” again.",
+  "SettingsResetNoticesButton": "Show hints again"
 }

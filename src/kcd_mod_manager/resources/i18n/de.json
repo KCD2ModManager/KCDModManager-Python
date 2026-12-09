@@ -563,5 +563,9 @@
   "SettingsConflictFilterDesc": "Bei Konflikt-Filter: alle Beteiligten oder nur Verlierer.",
   "ConflictFilterAll": "Alle konfliktierenden Mods",
   "ConflictFilterLosers": "Nur Verlierer",
-  "NexusLoginPortBusy": "Die Nexus-Mods-Anmeldung konnte nicht starten, weil Port {0} von einem anderen Programm belegt ist. Schließen Sie es und versuchen Sie es erneut."
+  "NexusLoginPortBusy": "Die Nexus-Mods-Anmeldung konnte nicht starten, weil Port {0} von einem anderen Programm belegt ist. Schließen Sie es und versuchen Sie es erneut.",
+  "DontShowAgain": "Nicht mehr anzeigen",
+  "SettingsResetNoticesTitle": "Ausgeblendete Hinweise",
+  "SettingsResetNoticesDesc": "Hinweise, die Sie mit „Nicht mehr anzeigen“ ausgeblendet haben, wieder anzeigen.",
+  "SettingsResetNoticesButton": "Hinweise wieder anzeigen"
 }
