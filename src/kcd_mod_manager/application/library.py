@@ -179,8 +179,12 @@ class ModLibrary:
         if info is None:
             return None
         path = directory
-        if renaming and directory.name != info.mod_id and safe_file_name(info.mod_id) == info.mod_id:
-            path = self._rename_folder(directory, mods_dir / info.mod_id)
+        # Same folder name as installs and "rename id" use: spaces become "_" so the game (and
+        # mod_order.txt, which lists folder names) can resolve it. Renaming to the raw id would turn
+        # "Better_Lockpicking" into "Better Lockpicking" and drop it from the order file.
+        expected = sanitize_folder_name(safe_file_name(info.mod_id))
+        if renaming and directory.name != expected and safe_file_name(info.mod_id) == info.mod_id:
+            path = self._rename_folder(directory, mods_dir / expected)
         else:
             path = self._sanitize_spaces(path, mods_dir)
         return Mod(

@@ -296,3 +296,32 @@ def test_backup_and_prune(library: ModLibrary, game_root: Path) -> None:
     assert len(backups) == 2
     assert (game_root / "Mods_Backup" / "unrelated").exists() is False
     assert created[-1] is not None and (created[-1] / "a" / "mod.manifest").exists()
+
+
+def test_renaming_keeps_underscore_folders_listed_in_the_order_file(
+    library: ModLibrary, game_root: Path
+) -> None:
+    """KCD1 manifests often have no modid: the id comes from a name with spaces, the folder uses "_"."""
+    mods_dir = game_root / "Mods"
+    folder = mods_dir / "Better_Lockpicking"
+    write_manifest(folder, "Better Lockpicking", "1.0")
+    write_pak(folder / "data" / "a.pak", {"a.xml": b"x"})
+    (mods_dir / "mod_order.txt").write_text("Better_Lockpicking\n", encoding="utf-8")
+
+    for _ in range(2):  # stable across reloads
+        mods = library.load_mods(install_for(game_root), renaming_on())
+        assert [m.path.name for m in mods if m.path] == ["Better_Lockpicking"]
+        assert not mods[0].missing_from_order and mods[0].number == 1
+    assert folder.is_dir() and not (mods_dir / "Better Lockpicking").exists()
+
+
+def test_renaming_repairs_folders_renamed_to_ids_with_spaces(library: ModLibrary, game_root: Path) -> None:
+    mods_dir = game_root / "Mods"
+    folder = mods_dir / "Better Lockpicking"
+    write_manifest(folder, "Better Lockpicking", "1.0", "Better Lockpicking")
+    write_pak(folder / "data" / "a.pak", {"a.xml": b"x"})
+    (mods_dir / "mod_order.txt").write_text("Better_Lockpicking\n", encoding="utf-8")
+
+    mods = library.load_mods(install_for(game_root), renaming_on())
+    assert mods[0].path == mods_dir / "Better_Lockpicking"
+    assert not mods[0].missing_from_order
