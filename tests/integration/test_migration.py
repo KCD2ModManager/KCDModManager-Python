@@ -222,16 +222,18 @@ def test_corrupt_profile_is_preserved_not_silently_replaced(session: ManagerSess
     assert json.loads((default / "profile.json").read_text(encoding="utf-8"))["ProfileName"] == "Default"
 
 
-def test_stale_mod_order_file_gets_safety_copy(session: ManagerSession, paths: AppPaths) -> None:
+def test_visible_order_file_wins_and_old_backup_gets_safety_copy(
+    session: ManagerSession, paths: AppPaths
+) -> None:
     mods_dir = session.mods_dir
-    (mods_dir / MOD_ORDER_FILE).write_text("stale\n", encoding="utf-8")
-    (mods_dir / MOD_ORDER_BACKUP_FILE).write_text("current\n", encoding="utf-8")
+    (mods_dir / MOD_ORDER_FILE).write_text("visible\n", encoding="utf-8")
+    (mods_dir / MOD_ORDER_BACKUP_FILE).write_text("old backup\n", encoding="utf-8")
     session.settings.mod_order_enabled = False
     session.startup_maintenance()
     assert not (mods_dir / MOD_ORDER_FILE).exists()
-    assert (mods_dir / MOD_ORDER_BACKUP_FILE).read_text(encoding="utf-8") == "current\n"
+    assert (mods_dir / MOD_ORDER_BACKUP_FILE).read_text(encoding="utf-8") == "visible\n"
     copies = list(paths.safety_dir.glob("mod_order_*.txt"))
-    assert len(copies) == 1 and copies[0].read_text(encoding="utf-8") == "stale\n"
+    assert len(copies) == 1 and copies[0].read_text(encoding="utf-8") == "old backup\n"
 
 
 class _StubNexus:
