@@ -8,7 +8,14 @@ from typing import Any
 
 import pytest
 
-from kcd_mod_manager.domain.author_info import AuthorInfo, ModRef, is_older, parse_author_info
+from kcd_mod_manager.domain.author_info import (
+    AuthorInfo,
+    ModRef,
+    check_author_data,
+    is_older,
+    merge_author_data,
+    parse_author_info,
+)
 from kcd_mod_manager.domain.mod_checks import IssueKind, check_mods, suggest_order
 from kcd_mod_manager.domain.models import GameType, Mod
 
@@ -133,3 +140,40 @@ class TestChecks:
     def test_disabled_mods_do_not_affect_the_order(self) -> None:
         mods = [mod("a", load_after=["b"]), mod("b", False)]
         assert kinds(mods) == [] and suggest_order(mods) == mods
+
+
+class TestEditing:
+    def test_merge_keeps_unknown_fields_and_drops_empty_ones(self) -> None:
+        raw = {
+            "schema": 2,
+            "future": [1],
+            "requires": [{"id": "Core", "colour": "red", "name": "old"}, {"id": "gone"}],
+            "load_after": ["x"],
+        }
+        data = merge_author_data(
+            raw,
+            nexus_id=0,
+            refs={
+                "requires": [{"id": "core", "name": "Core", "min_version": "", "nexus_id": 0, "reason": ""}],
+                "recommends": [{"id": "plain", "name": "", "min_version": "", "nexus_id": "", "reason": ""}],
+                "load_after": [],
+            },
+            notes={"en": " Hi ", "de": " "},
+        )
+        assert data == {
+            "schema": 2,
+            "future": [1],
+            "requires": [{"id": "core", "name": "Core", "colour": "red"}],
+            "recommends": ["plain"],
+            "notes": {"en": "Hi"},
+        }
+        assert check_author_data(data) == []
+
+    def test_check_reports_what_would_be_ignored(self) -> None:
+        data = {
+            "schema": 1,
+            "requires": ["a", "A", {"id": "b", "nexus_id": "12x"}, {"id": ""}],
+            "notes": {"en": "x" * 1001},
+        }
+        assert len(check_author_data(data)) == 4
+        assert any("KB" in p for p in check_author_data({"schema": 1, "extra": "x" * 70_000}))

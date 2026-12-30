@@ -49,7 +49,8 @@ automatically; nothing is moved or deleted.
 ## For mod authors
 
 Put an optional `kcdmm.json` next to your `mod.manifest` to tell the manager how your mod fits together
-with others. The game ignores the file, and every field except `schema` is optional:
+with others. The easiest way is the built-in editor: right-click your mod, then **File → Edit author file**,
+and include the created file when you publish. The game ignores the file, and every field except `schema` is optional:
 
 ```json
 {

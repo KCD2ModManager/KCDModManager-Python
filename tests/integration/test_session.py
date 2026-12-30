@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from kcd_mod_manager.application.library import InstallStatus
+from kcd_mod_manager.application.library import InstallStatus, author_nexus_id
 from kcd_mod_manager.application.session import ManagerSession, SessionError
 from kcd_mod_manager.domain.highlight import preset
 from kcd_mod_manager.domain.models import GameType
@@ -352,3 +352,29 @@ def test_user_nexus_number_wins_over_the_author(loaded: ManagerSession) -> None:
     author_file(loaded, "alpha", nexus_id=77)
     loaded.reload()
     assert next(m for m in loaded.mods if m.id == "alpha").mod_number == 5
+
+
+def test_save_author_data_is_used_at_once_and_preserves_broken_file(loaded: ManagerSession) -> None:
+    alpha = next(m for m in loaded.mods if m.id == "alpha")
+    path = loaded.mods_dir / "alpha" / "kcdmm.json"
+    path.write_text("{ broken", encoding="utf-8")
+    loaded.save_author_data(alpha, {"schema": 1, "requires": ["nöpe"]})
+    assert "nöpe" in path.read_text(encoding="utf-8")
+    assert [p.read_text(encoding="utf-8") for p in path.parent.glob("kcdmm.json.corrupt-*")] == ["{ broken"]
+    assert [i.kind for i in loaded.mod_issues()] == ["missing"]
+    assert not loaded.disk_writes_suppressed
+
+    alpha.is_workshop_mod = True
+    with pytest.raises(SessionError):
+        loaded.save_author_data(alpha, {"schema": 1})
+
+
+def test_nexus_id_is_read_from_a_zip(tmp_path: Path) -> None:
+    hints = json.dumps({"schema": 1, "nexus_id": 42})
+    archive = make_zip(tmp_path / "a.zip", {"m/deep/kcdmm.json": '{"nexus_id": 1}', "m/kcdmm.json": hints})
+    assert author_nexus_id(archive) == 42
+    assert author_nexus_id(make_zip(tmp_path / "b.zip", {"m/mod.manifest": "x"})) == 0
+    assert author_nexus_id(make_zip(tmp_path / "c.zip", {"kcdmm.json": " " * 70_000})) == 0
+    (tmp_path / "d.zip").write_bytes(b"not a zip")
+    assert author_nexus_id(tmp_path / "d.zip") == 0
+    assert author_nexus_id(tmp_path / "e.7z") == 0

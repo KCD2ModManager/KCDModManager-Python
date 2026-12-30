@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import shutil
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 log = logging.getLogger(__name__)
@@ -57,6 +58,28 @@ def _extract_zip(archive: Path, destination: Path) -> None:
                     shutil.copyfileobj(src, dst)
     except (zipfile.BadZipFile, zipfile.LargeZipFile) as exc:
         raise ArchiveError(f"Invalid zip archive: {exc}") from exc
+
+
+def read_zip_member(archive: Path, file_name: str, max_bytes: int) -> bytes | None:
+    """Content of the topmost ``file_name`` in a zip without extracting it; None if unavailable."""
+    if archive.suffix.lower() != ".zip":
+        return None
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            found = [
+                i
+                for i in zf.infolist()
+                if i.filename.replace("\\", "/").rsplit("/", 1)[-1].casefold() == file_name.casefold()
+            ]
+            if not found:
+                return None
+            member = min(found, key=lambda i: i.filename.replace("\\", "/").count("/"))
+            with zf.open(member) as src:
+                data = src.read(max_bytes + 1)
+            return data if len(data) <= max_bytes else None
+    except (OSError, zipfile.BadZipFile, NotImplementedError, RuntimeError, zlib.error) as exc:
+        log.debug("Could not look into %s: %s", archive, exc)
+        return None
 
 
 def _extract_7z(archive: Path, destination: Path) -> None:

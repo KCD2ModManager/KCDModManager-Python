@@ -7,6 +7,7 @@ import threading
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import (
     QByteArray,
@@ -58,7 +59,14 @@ from PySide6.QtWidgets import (
 
 from kcd_mod_manager import __version__
 from kcd_mod_manager.application.endorsement import record_launch, should_ask_for_endorsement
-from kcd_mod_manager.application.library import BACKUP_ROOT_NAME, InstallResult, InstallStatus
+from kcd_mod_manager.application.library import (
+    BACKUP_ROOT_NAME,
+    InstallResult,
+    InstallStatus,
+    author_nexus_id,
+    read_author_data,
+    read_author_info,
+)
 from kcd_mod_manager.application.session import SessionError, UpdateCheckSummary
 from kcd_mod_manager.application.setup_guide import (
     consume_tip,
@@ -69,6 +77,7 @@ from kcd_mod_manager.application.setup_guide import (
 )
 from kcd_mod_manager.bootstrap import AppContext
 from kcd_mod_manager.domain import profiles as prof
+from kcd_mod_manager.domain.author_info import AuthorInfo
 from kcd_mod_manager.domain.library_view import (
     UNCATEGORIZED,
     QuickFilter,
@@ -113,6 +122,7 @@ from kcd_mod_manager.infrastructure.platform_actions import (
 from kcd_mod_manager.infrastructure.self_update import InstallKind, detect_install_kind, prepare_update
 from kcd_mod_manager.resources import resource_path
 from kcd_mod_manager.ui import dialogs, icons
+from kcd_mod_manager.ui.author_editor import AuthorEditorDialog
 from kcd_mod_manager.ui.dialogs import (
     AssignCategoryDialog,
     BusyDialog,
@@ -1077,6 +1087,19 @@ class MainWindow(QMainWindow):
     def _author_texts(self, mod: Mod) -> tuple[str, str]:
         return "\n".join(self.delegate.issues.get(mod.id, ())), author_summary(mod, self.session.mods)
 
+    def edit_author_file(self, mod: Mod) -> None:
+        if self._mod_actions_blocked() or mod.is_workshop_mod or mod.path is None:
+            return
+
+        def save(data: dict[str, Any]) -> bool:
+            return self._guard(lambda: self.session.save_author_data(mod, data), "ErrorSavingAuthorFile")
+
+        info = read_author_info(mod.path) or AuthorInfo()
+        raw = read_author_data(mod.path)
+        if AuthorEditorDialog(self, mod, self.session.mods, raw, info, save).exec():
+            self.status(tr("StatusAuthorFileSaved", mod.name))
+            self.refresh_view()
+
     def show_issues(self) -> None:
         ModIssuesDialog(self, self.session.mod_issues, self._issue_action).exec()
 
@@ -1891,6 +1914,7 @@ class MainWindow(QMainWindow):
             "move_bottom": lambda: self.move_mod(mod, len(self.visible()) - 1),
             "move_pos": lambda: self.move_to_position(mod),
             "manifest": lambda: self.update_manifests([mod]),
+            "author_file": lambda: self.edit_author_file(mod),
             "folder": lambda: self._row_action("folder", mod, QPoint()),
             "copy_name": lambda: self._copy_text(mod.id),
             "copy_path": lambda: self._copy_text(str(mod.path) if mod.path else ""),
@@ -2155,6 +2179,8 @@ class MainWindow(QMainWindow):
                     dialogs.error(self, tr("RarUnsupported"))
                     continue
                 number = extract_mod_number(path.stem)
+                if number == -1:
+                    number = author_nexus_id(path) or -1
                 if number == -1:
                     asked = dialogs.ask_int(
                         self, tr("TitleModNumber"), tr("PromptEnterModNumber"), 1, 1, 2**31 - 1

@@ -152,7 +152,7 @@ def build_mod_menu(
             ["update_now", "update_check", "check_update", "endorse", "website"],
         ),
         ("ContextMenuGroupOrder", ["move_top", "move_bottom", "move_pos"]),
-        ("ContextMenuGroupFile", ["manifest", "folder", "copy_name", "copy_path", "delete"]),
+        ("ContextMenuGroupFile", ["manifest", "author_file", "folder", "copy_name", "copy_path", "delete"]),
     ]
     for title_key, ids in groups:
         items = [by_id[i] for i in ids if i in by_id]
@@ -309,6 +309,12 @@ def _catalog(
                 "move_pos", "ContextMenuMoveToPosition", handlers["move_pos"], enabled=reorder_allowed
             ),
             MenuAction("manifest", "UpdateManifestText", handlers["manifest"], enabled=local),
+            MenuAction(
+                "author_file",
+                "ContextMenuEditAuthorFile",
+                handlers["author_file"],
+                enabled=local and mod.path is not None,
+            ),
             MenuAction("folder", "ToolTipOpenFolder", handlers["folder"], enabled=mod.path is not None),
             MenuAction("copy_name", "ContextMenuCopyFolderName", handlers["copy_name"]),
             MenuAction(

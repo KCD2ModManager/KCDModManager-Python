@@ -7,6 +7,7 @@ values are dropped and reported in ``problems``, and nothing in here may run cod
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,8 +16,23 @@ SCHEMA_VERSION = 1
 MAX_FILE_BYTES = 64 * 1024
 _MAX_ENTRIES = 100
 _MAX_TEXT = 200
-_MAX_NOTE = 1000
-_MAX_NEXUS_ID = 2**31 - 1
+MAX_NOTE = 1000
+MAX_NEXUS_ID = 2**31 - 1
+
+
+_REF_FIELDS = frozenset({"id", "name", "min_version", "nexus_id", "reason"})
+_KNOWN_FIELDS = frozenset(
+    {
+        "schema",
+        "nexus_id",
+        "requires",
+        "recommends",
+        "incompatible",
+        "load_after",
+        "load_before",
+        "notes",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +75,7 @@ def _nexus_id(data: dict[str, Any], where: str, problems: list[str]) -> int:
     value = data.get("nexus_id")
     if value is None:
         return 0
-    if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= _MAX_NEXUS_ID:
+    if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= MAX_NEXUS_ID:
         return value
     problems.append(f"{where}nexus_id must be a positive number")
     return 0
@@ -82,6 +98,8 @@ def _refs(data: dict[str, Any], key: str, problems: list[str]) -> tuple[ModRef, 
             problems.append(f"{key}[{index}] needs an id")
             continue
         where = f"{key}[{index}]."
+        if mod_id.casefold() in refs:
+            problems.append(f"{key} lists {mod_id} twice")
         min_version = _text(entry.get("min_version"))
         if min_version and version_key(min_version) is None:
             problems.append(f"{where}min_version must look like 1.2.3")
@@ -108,7 +126,7 @@ def _notes(data: dict[str, Any], problems: list[str]) -> dict[str, str]:
     if not isinstance(raw, dict):
         problems.append("notes must be a text or an object of language: text")
         return {}
-    notes = {str(lang).strip().lower(): _text(text, _MAX_NOTE) for lang, text in raw.items()}
+    notes = {str(lang).strip().lower(): _text(text, MAX_NOTE) for lang, text in raw.items()}
     return {lang: text for lang, text in notes.items() if text}
 
 
@@ -118,6 +136,10 @@ def parse_author_info(text: str) -> AuthorInfo:
         data = json.loads(text)
     except (ValueError, RecursionError) as exc:
         return AuthorInfo(problems=(f"not valid JSON: {exc}",))
+    return _from_data(data)
+
+
+def _from_data(data: Any) -> AuthorInfo:
     if not isinstance(data, dict):
         return AuthorInfo(problems=("the file must contain a JSON object",))
     problems: list[str] = []
@@ -134,6 +156,55 @@ def parse_author_info(text: str) -> AuthorInfo:
         notes=_notes(data, problems),
         problems=tuple(problems),
     )
+
+
+def check_author_data(data: dict[str, Any]) -> list[str]:
+    """Problems that would keep parts of ``data`` from being used; for the editor before saving."""
+    problems = list(_from_data(data).problems)
+    notes = data.get("notes")
+    if isinstance(notes, dict):
+        problems += [
+            f"notes.{lang} is longer than {MAX_NOTE} characters"
+            for lang, text in notes.items()
+            if isinstance(text, str) and len(text.strip()) > MAX_NOTE
+        ]
+    if len(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")) > MAX_FILE_BYTES:
+        problems.append(f"larger than {MAX_FILE_BYTES // 1024} KB")
+    return problems
+
+
+def merge_author_data(
+    raw: Mapping[str, Any],
+    *,
+    nexus_id: int,
+    refs: Mapping[str, Sequence[dict[str, Any]]],
+    notes: Mapping[str, str],
+) -> dict[str, Any]:
+    """New file content from edited values. Fields this version does not know stay as they are."""
+    schema = raw.get("schema")
+    known = isinstance(schema, int) and not isinstance(schema, bool) and schema >= 1
+    data: dict[str, Any] = {"schema": schema if known else SCHEMA_VERSION}
+    if nexus_id:
+        data["nexus_id"] = nexus_id
+    for key, entries in refs.items():
+        old = raw.get(key)
+        extras = {
+            _text(item.get("id")).casefold(): {k: v for k, v in item.items() if k not in _REF_FIELDS}
+            for item in (old if isinstance(old, list) else ())
+            if isinstance(item, dict)
+        }
+        items: list[Any] = []
+        for entry in entries:
+            item = {k: v for k, v in entry.items() if k == "id" or v not in ("", 0)}
+            item.update(extras.get(str(entry.get("id", "")).casefold(), {}))
+            items.append(item["id"] if set(item) == {"id"} and item["id"] else item)
+        if items:
+            data[key] = items
+    texts = {lang: text.strip() for lang, text in notes.items() if text.strip()}
+    if texts:
+        data["notes"] = texts
+    data.update({k: v for k, v in raw.items() if k not in _KNOWN_FIELDS})
+    return data
 
 
 def version_key(text: str) -> tuple[int, ...] | None:

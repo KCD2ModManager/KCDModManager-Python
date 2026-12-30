@@ -15,6 +15,8 @@ headings, links or formatting, matching the existing changelog on the mod pages.
 - KCD2: mods listed in mod_order.txt under a name the game cannot find are marked Unsaved; press Apply once to fix the file
 - Mod authors can ship a kcdmm.json next to mod.manifest with requirements, incompatible mods, load order rules, recommendations, notes and the Nexus id (format: see README, "For mod authors")
 - A Problems button lists missing, disabled or outdated requirements, incompatible mods and wrong load order, with buttons to enable, disable, open on Nexus, fix the order (written on Apply) or hide an entry
+- Editor for kcdmm.json: right-click a mod, File, "Edit author file"; pick installed mods from a list, no JSON knowledge needed
+- Installing a .zip no longer asks for the Nexus mod number if its kcdmm.json contains it
 - Author notes and missing requirements are shown after installing a mod and in the details panel
 
 ## [5.8.1]

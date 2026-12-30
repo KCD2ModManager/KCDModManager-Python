@@ -13,8 +13,15 @@ import zipfile
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-from kcd_mod_manager.application.library import InstallResult, InstallStatus, ModLibrary, apply_author_info
+from kcd_mod_manager.application.library import (
+    InstallResult,
+    InstallStatus,
+    ModLibrary,
+    apply_author_info,
+    write_author_data,
+)
 from kcd_mod_manager.application.settings import AppSettings
 from kcd_mod_manager.domain import categories as cat
 from kcd_mod_manager.domain import profiles as prof
@@ -536,6 +543,18 @@ class ManagerSession:
             for issue in check_mods(self.mods, assume_enabled)
             if not self.settings.is_notice_hidden(f"issue:{issue.key}")
         ]
+
+    def save_author_data(self, mod: Mod, data: dict[str, Any]) -> None:
+        """Write the mod's ``kcdmm.json`` (author editor) and use it right away."""
+        self._require_local(mod)
+        if mod.path is None or not mod.path.is_dir():
+            raise SessionError("The mod folder does not exist or is not specified.")
+        self.begin_disk_write()
+        try:
+            write_author_data(mod.path, data)
+        finally:
+            self.end_disk_write()
+        apply_author_info(mod)
 
     def hide_issue(self, issue: ModIssue) -> None:
         self.settings.hide_notice(f"issue:{issue.key}")

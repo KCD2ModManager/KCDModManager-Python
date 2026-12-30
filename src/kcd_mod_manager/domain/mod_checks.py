@@ -119,6 +119,8 @@ def _split_cycles(rules: Sequence[_Rule]) -> tuple[list[_Rule], list[_Rule]]:
 
 def check_mods(mods: Sequence[Mod], assume_enabled: Collection[str] = ()) -> list[ModIssue]:
     """Issues of all enabled mods. ``mods`` is in load order (later mods win)."""
+    if not any(m.author_info for m in mods):
+        return []
     index = ModIndex(mods)
     active = [m.is_enabled or m.id in assume_enabled for m in mods]
     enabled_ids = {id(m) for m, on in zip(mods, active, strict=True) if on}

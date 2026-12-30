@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum, auto
 from pathlib import Path
+from typing import Any
 
 from kcd_mod_manager.application.settings import AppSettings
 from kcd_mod_manager.domain import manifest as manifest_text
@@ -33,12 +34,21 @@ from kcd_mod_manager.domain.models import GameInstall, ManifestInfo, Mod, ModVer
 from kcd_mod_manager.domain.naming import generate_mod_id, safe_file_name, sanitize_folder_name
 from kcd_mod_manager.domain.versioning import is_game_version_compatible, is_not_newer
 from kcd_mod_manager.infrastructure import manifest_files as mf
-from kcd_mod_manager.infrastructure.archives import ArchiveError, extract_archive, is_supported_archive
+from kcd_mod_manager.infrastructure.archives import (
+    ArchiveError,
+    extract_archive,
+    is_supported_archive,
+    read_zip_member,
+)
 from kcd_mod_manager.infrastructure.categories_store import ModSidecar
 from kcd_mod_manager.infrastructure.fs import (
+    CorruptFileError,
+    atomic_write_json,
     copy_tree,
     find_first,
     has_file_with_suffix,
+    load_json,
+    preserve_corrupt_file,
     read_text,
     remove_tree,
 )
@@ -138,6 +148,28 @@ def read_author_info(folder: Path | None) -> AuthorInfo | None:
     if info.problems:
         log.warning("%s: %s", path, "; ".join(info.problems))
     return info
+
+
+def author_nexus_id(archive: Path) -> int:
+    """Nexus id from a ``kcdmm.json`` inside a zip, 0 if there is none (other formats: always 0)."""
+    data = read_zip_member(archive, AUTHOR_FILE_NAME, MAX_FILE_BYTES)
+    return parse_author_info(data.decode("utf-8-sig", errors="replace")).nexus_id if data else 0
+
+
+def read_author_data(folder: Path) -> dict[str, Any]:
+    """Raw content for the editor; empty if the file is missing or unusable."""
+    try:
+        data = load_json(folder / AUTHOR_FILE_NAME)
+    except (CorruptFileError, RecursionError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_author_data(folder: Path, data: dict[str, Any]) -> None:
+    path = folder / AUTHOR_FILE_NAME
+    if path.exists() and not read_author_data(folder):
+        preserve_corrupt_file(path)
+    atomic_write_json(path, data)
 
 
 def apply_author_info(mod: Mod) -> None:
