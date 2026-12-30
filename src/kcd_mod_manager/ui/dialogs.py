@@ -106,6 +106,7 @@ def _ok_cancel(dialog: QDialog, footer: QHBoxLayout, ok_text: str | None = None)
 
 def _body_text(text: str, parent: QWidget | None = None) -> QLabel:
     widget = label(text, "", parent, wrap=True)
+    widget.setTextFormat(Qt.TextFormat.PlainText)  # texts may contain names/notes from mods
     font = widget.font()
     font.setPixelSize(14)
     widget.setFont(font)

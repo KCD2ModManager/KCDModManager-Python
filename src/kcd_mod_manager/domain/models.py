@@ -7,6 +7,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from kcd_mod_manager.domain.author_info import AuthorInfo
+
 
 class GameType(StrEnum):
     KCD1 = "KCD1"
@@ -70,6 +72,8 @@ class Mod:
     game: GameType | None = None
     manifest_mod_id: str = ""
     """``<modid>`` exactly as the manifest has it (empty if absent); decides the KCD2 order entry."""
+    author_info: AuthorInfo | None = None
+    """Hints from the author's ``kcdmm.json``; None if the mod ships none."""
 
     @property
     def has_category(self) -> bool:

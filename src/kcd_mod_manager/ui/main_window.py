@@ -76,10 +76,11 @@ from kcd_mod_manager.domain.library_view import (
     next_sort_mode,
     visible_mods,
 )
+from kcd_mod_manager.domain.mod_checks import IssueKind, ModIssue
 from kcd_mod_manager.domain.mod_order import renumber
 from kcd_mod_manager.domain.models import ConflictGroup, GameInstall, GameType, Mod, ModProfile
 from kcd_mod_manager.domain.naming import extract_mod_number
-from kcd_mod_manager.i18n import tr
+from kcd_mod_manager.i18n import current_language, tr
 from kcd_mod_manager.infrastructure.app_updates import (
     MANAGER_MOD_NUMBERS,
     AppUpdate,
@@ -122,6 +123,7 @@ from kcd_mod_manager.ui.dialogs import (
 )
 from kcd_mod_manager.ui.mod_context_menu import build_mod_menu, remember_action, toggle_pin
 from kcd_mod_manager.ui.mod_details_panel import ModDetailsPanel
+from kcd_mod_manager.ui.mod_issues import ModIssuesDialog, author_summary, issue_text, nexus_target
 from kcd_mod_manager.ui.mod_list import ModDelegate, ModListModel, ModListView
 from kcd_mod_manager.ui.settings_dialog import SettingsDialog, SettingsHooks
 from kcd_mod_manager.ui.setup_wizard import SetupWizard
@@ -547,6 +549,12 @@ class MainWindow(QMainWindow):
         actions.addWidget(self.dirty_badge)
         actions.addWidget(self.apply_order_button)
         actions.addWidget(self.revert_order_button)
+        self.issues_button = secondary_button("", "warning_filled")
+        self.issues_button.setFixedHeight(28)
+        self.issues_button.setToolTip(tr("IssuesSubtitle"))
+        self.issues_button.clicked.connect(self.show_issues)
+        self.issues_button.hide()
+        actions.addWidget(self.issues_button)
         actions.addStretch(1)
         actions.addWidget(self.import_order_button)
         actions.addWidget(self.compact_button)
@@ -624,6 +632,7 @@ class MainWindow(QMainWindow):
             visit=lambda: self.visit_website(self.details_panel.mod) if self.details_panel.mod else None,
             update=lambda: self.update_mod(self.details_panel.mod) if self.details_panel.mod else None,
         )
+        self.details_panel.author_texts = self._author_texts
         self.details_panel.setVisible(self.settings.details_panel_visible)
         host_layout.addWidget(self.details_panel)
         self.loading_overlay = LoadingOverlay(self.list_host, tr("LoadingModsText"))
@@ -989,6 +998,7 @@ class MainWindow(QMainWindow):
                 folder=self.settings.row_show_folder,
             )
             self.compact_button.setChecked(self.settings.ui_density == "compact")
+            self._refresh_issues()
             self.details_panel.setVisible(self.settings.details_panel_visible)
             current = self._selected_mod()
             if self.settings.details_panel_visible:
@@ -1053,6 +1063,48 @@ class MainWindow(QMainWindow):
                 self.page_subtitle.setToolTip(tr("GameVersionUndetectedTooltip"))
         finally:
             self._updating = False
+
+    def _refresh_issues(self) -> None:
+        issues = self.session.mod_issues()
+        texts: dict[str, list[str]] = {}
+        for issue in issues:
+            for mod_id in issue.mod_ids:
+                texts.setdefault(mod_id, []).append(issue_text(issue))
+        self.delegate.issues = texts
+        self.issues_button.setText(tr("IssuesButton", len(issues)))
+        self.issues_button.setVisible(bool(issues))
+
+    def _author_texts(self, mod: Mod) -> tuple[str, str]:
+        return "\n".join(self.delegate.issues.get(mod.id, ())), author_summary(mod, self.session.mods)
+
+    def show_issues(self) -> None:
+        ModIssuesDialog(self, self.session.mod_issues, self._issue_action).exec()
+
+    def _issue_action(self, action: str, issue: ModIssue | None) -> None:
+        if action == "hide" and issue is not None:
+            self.session.hide_issue(issue)
+        elif action == "nexus" and issue is not None and self.session.game is not None:
+            self._open_url(mod_page_url(self.session.game.nexus_domain, nexus_target(issue)))
+        elif self._mod_actions_blocked():
+            return
+        elif action == "fix_order":
+            self._guard(self.session.fix_author_order)
+        elif action in ("enable", "disable") and issue is not None and issue.other is not None:
+            other = issue.other
+            self._guard(lambda: self.session.set_enabled(other, action == "enable"))
+        self.refresh_view()
+
+    def _show_install_hints(self, mod: Mod) -> None:
+        """After an install: the author's note and requirements that are not met yet."""
+        if self.settings.quiet_mode or mod.author_info is None:
+            return
+        needs = (IssueKind.MISSING, IssueKind.OUTDATED)
+        lines = [issue_text(i) for i in self.session.mod_issues({mod.id}) if i.mod is mod and i.kind in needs]
+        note = mod.author_info.note(current_language())
+        if note:
+            lines.insert(0, note)
+        if lines:
+            dialogs.info(self, "\n\n".join(lines), mod.name)
 
     def _refresh_profile_badge(self) -> None:
         name = self.session.selected_profile or ""
@@ -2147,6 +2199,7 @@ class MainWindow(QMainWindow):
                     self._install_queue.insert(0, (path, number, True))
             elif result.status is InstallStatus.INSTALLED and result.mod is not None:
                 self.status(tr("StatusModAdded", result.mod.name, result.mod.version))
+                self._show_install_hints(result.mod)
             else:
                 self.status(tr("StatusModInstallFailed"))
                 dialogs.error(

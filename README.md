@@ -18,6 +18,8 @@ in Python + PySide6 and works with the same data (profiles, categories, notes, l
   structures are preserved, and installs are staged so a failed install never destroys the old copy.
 - Enable/disable, drag & drop load order, move to top/bottom/position, separators, highlight colours.
 - Profiles per game (create, duplicate, delete, save; the last used profile is remembered).
+- Warns about missing requirements, incompatible mods and wrong load order when the mod author
+  ships a [`kcdmm.json`](#for-mod-authors).
 - Categories (manage, assign, filter, sort by category), search, sort by load order/title/category.
 - Conflict detector (scans `.pak` contents, with cancel and an "ignore this mod" option).
 - Nexus Mods: SSO login, update checks, premium one-click updates, endorse, open mod page.
@@ -43,6 +45,41 @@ Release builds are produced by GitHub Actions (`.github/workflows/release.yml`):
 
 Coming from the WPF version? Read [docs/MIGRATION.md](docs/MIGRATION.md). Your data is picked up
 automatically; nothing is moved or deleted.
+
+## For mod authors
+
+Put an optional `kcdmm.json` next to your `mod.manifest` to tell the manager how your mod fits together
+with others. The game ignores the file, and every field except `schema` is optional:
+
+```json
+{
+  "schema": 1,
+  "nexus_id": 1234,
+  "requires": [
+    { "id": "some_framework", "name": "Some Framework", "min_version": "1.2", "nexus_id": 567 }
+  ],
+  "recommends": ["nice_addon"],
+  "incompatible": [{ "id": "old_sword_mod", "reason": "changes the same items" }],
+  "load_after": ["some_framework"],
+  "load_before": ["ui_overhaul"],
+  "notes": { "en": "Start a new save.", "de": "Neuen Spielstand beginnen." }
+}
+```
+
+| Field | Effect |
+| --- | --- |
+| `nexus_id` | Number from your mod page URL. Enables update checks if the user has not set a number |
+| `requires` | Warns if the mod is missing, disabled or older than `min_version` |
+| `recommends` | Listed in the details panel if not installed |
+| `incompatible` | Warns if both mods are enabled |
+| `load_after`, `load_before` | Warns if the order is wrong and offers to fix it. Later mods win conflicts |
+| `notes` | Shown after installing and in the details panel (plain text, up to 1000 characters) |
+
+- An entry is either a mod id or an object with `id` and optionally `name`, `min_version`, `nexus_id`
+  and `reason`. The id is the other mod's `<modid>` (or its folder name); upper/lower case does not matter.
+- `requires` does not imply an order. Add `load_after` if your mod must also load later.
+- All of this is advice: users can hide warnings, and the order only changes when they apply it.
+- Mistakes in the file are shown in the details panel of your mod. Unknown fields are ignored.
 
 ## Run from source
 

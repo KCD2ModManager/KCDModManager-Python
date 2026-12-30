@@ -13,6 +13,9 @@ headings, links or formatting, matching the existing changelog on the mod pages.
 - KCD1: mods whose folder uses "_" (e.g. Better_Lockpicking) are no longer renamed to a name with spaces when file renaming is on, so they stay in mod_order.txt
 - KCD2: mod_order.txt now lists mods by the name the game looks up (manifest modid, or the lowercase folder name if the modid is invalid), so mods whose folder name differs or has capital letters load again
 - KCD2: mods listed in mod_order.txt under a name the game cannot find are marked Unsaved; press Apply once to fix the file
+- Mod authors can ship a kcdmm.json next to mod.manifest with requirements, incompatible mods, load order rules, recommendations, notes and the Nexus id (format: see README, "For mod authors")
+- A Problems button lists missing, disabled or outdated requirements, incompatible mods and wrong load order, with buttons to enable, disable, open on Nexus, fix the order (written on Apply) or hide an entry
+- Author notes and missing requirements are shown after installing a mod and in the details panel
 
 ## [5.8.1]
 

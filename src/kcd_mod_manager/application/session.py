@@ -10,14 +10,15 @@ import json
 import logging
 import threading
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from kcd_mod_manager.application.library import InstallResult, InstallStatus, ModLibrary
+from kcd_mod_manager.application.library import InstallResult, InstallStatus, ModLibrary, apply_author_info
 from kcd_mod_manager.application.settings import AppSettings
 from kcd_mod_manager.domain import categories as cat
 from kcd_mod_manager.domain import profiles as prof
+from kcd_mod_manager.domain.mod_checks import ModIssue, check_mods, suggest_order
 from kcd_mod_manager.domain.mod_order import apply_order_entries, move_in_scope, renumber, unlisted_mods
 from kcd_mod_manager.domain.models import (
     ConflictGroup,
@@ -527,19 +528,41 @@ class ManagerSession:
         self._mark_order_dirty()
         self.mods = reordered
 
+    # ------------------------------------------------------------------ author hints
+    def mod_issues(self, assume_enabled: Collection[str] = ()) -> list[ModIssue]:
+        """Problems according to the authors' ``kcdmm.json`` files, without those the user hid."""
+        return [
+            issue
+            for issue in check_mods(self.mods, assume_enabled)
+            if not self.settings.is_notice_hidden(f"issue:{issue.key}")
+        ]
+
+    def hide_issue(self, issue: ModIssue) -> None:
+        self.settings.hide_notice(f"issue:{issue.key}")
+        self.save_settings()
+
+    def fix_author_order(self) -> bool:
+        """Stage an order that follows the authors' rules. Returns False if nothing changed."""
+        ordered = [m.id for m in suggest_order(self.mods)]
+        if ordered == [m.id for m in self.mods]:
+            return False
+        self.reorder(ordered)
+        return True
+
     # ------------------------------------------------------------------ installation
     def _add_installed(self, result: InstallResult) -> InstallResult:
         if result.status is not InstallStatus.INSTALLED or result.mod is None:
             return result
         mod = result.mod
         mod.game = self.game
+        apply_author_info(mod)
         self.mods = [
             m for m in self.mods if m.id != mod.id or not same_path(m.path or Path(), mod.path or Path())
         ]
         existing = next((m for m in self.mods if m.id == mod.id), None)
         if existing is not None:
             existing.name, existing.version, existing.path = mod.name, mod.version, mod.path
-            existing.manifest_mod_id = mod.manifest_mod_id
+            existing.manifest_mod_id, existing.author_info = mod.manifest_mod_id, mod.author_info
             existing.mod_number = mod.mod_number if mod.mod_number > 0 else existing.mod_number
             mod = existing
         else:
@@ -840,6 +863,7 @@ class ManagerSession:
         mod.has_update, mod.latest_version, mod.is_compatible = False, "", True
         mod.game_version = info.game_version
         mod.manifest_mod_id = info.manifest_mod_id
+        apply_author_info(mod)
 
         def apply(entries: dict[str, ModVersionInfo]) -> None:
             entry = entries.get(mod.id) or ModVersionInfo(mod_number=mod.mod_number)

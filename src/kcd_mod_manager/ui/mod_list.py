@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from html import escape
 
 from PySide6.QtCore import (
     QAbstractListModel,
@@ -285,6 +286,8 @@ class ModDelegate(QStyledItemDelegate):
         self.show_folder = True
         self.conflict_winners: set[str] = set()
         self.conflict_participants: set[str] = set()
+        self.issues: dict[str, list[str]] = {}
+        """Mod id -> problem texts from the authors' hints."""
 
     @property
     def compact(self) -> bool:
@@ -331,12 +334,15 @@ class ModDelegate(QStyledItemDelegate):
     def sizeHint(self, option: QStyleOptionViewItem, index: ModelIndex) -> QSize:
         return QSize(400, self.metrics.height)
 
+    def _has_warning(self, mod: Mod) -> bool:
+        return not mod.is_compatible or mod.id in self.issues
+
     def layout(self, rect: QRect, mod: Mod) -> RowLayout:
         m = self.metrics
         card = rect.adjusted(ROW_MARGIN_X, m.margin_y, -ROW_MARGIN_X, -m.margin_y)
         cy = card.center().y()
         checkbox = QRect(card.left() + PAD_X, cy - 9, 18, 18)
-        warning = QRect(checkbox.right() + 7, cy - 9, 18 if not mod.is_compatible else 0, 18)
+        warning = QRect(checkbox.right() + 7, cy - 9, 18 if self._has_warning(mod) else 0, 18)
         buttons: dict[str, QRect] = {}
         x = card.right() - PAD_X + 3
         for name in reversed(self.BUTTONS):
@@ -434,7 +440,7 @@ class ModDelegate(QStyledItemDelegate):
         content_opacity = 1.0 if mod.is_enabled else DISABLED_OPACITY
         painter.setOpacity(content_opacity)
         self._paint_checkbox(painter, lay.checkbox, mod.is_enabled)
-        if not mod.is_compatible:
+        if self._has_warning(mod):
             icons.paint(painter, "warning_filled", lay.warning, p.warning, ICON_SIZE)
         self._paint_text(painter, lay, mod, base_font)
 
@@ -645,8 +651,13 @@ class ModDelegate(QStyledItemDelegate):
         for name, button in lay.buttons.items():
             if button.contains(pos):
                 text = tips[name]
-        if not text and not mod.is_compatible and lay.warning.contains(pos):
-            text = f"gameVersion: {mod.game_version or '?'}"
+        if not text and self._has_warning(mod) and lay.warning.contains(pos):
+            lines = list(self.issues.get(mod.id, ()))
+            if not mod.is_compatible:
+                lines.append(f"gameVersion: {mod.game_version or '?'}")
+            # Issue texts contain author-supplied words: never let Qt guess they are HTML.
+            text = "<br>".join(escape(line) for line in lines)
+            text = f"<qt>{text}</qt>"
         if not text and lay.folder.width() and lay.folder.contains(pos):
             text = mod.path.name if mod.path is not None else mod.id
         if not text and lay.text.contains(pos):

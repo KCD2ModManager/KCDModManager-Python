@@ -21,6 +21,12 @@ from pathlib import Path
 
 from kcd_mod_manager.application.settings import AppSettings
 from kcd_mod_manager.domain import manifest as manifest_text
+from kcd_mod_manager.domain.author_info import (
+    AUTHOR_FILE_NAME,
+    MAX_FILE_BYTES,
+    AuthorInfo,
+    parse_author_info,
+)
 from kcd_mod_manager.domain.manifest import MANIFEST_FILE_NAME
 from kcd_mod_manager.domain.mod_order import apply_order_entries
 from kcd_mod_manager.domain.models import GameInstall, ManifestInfo, Mod, ModVersionInfo
@@ -117,6 +123,30 @@ def _manifest_info_in_memory(manifest: Path, folder_name: str, renaming: bool) -
         return None
 
 
+def read_author_info(folder: Path | None) -> AuthorInfo | None:
+    """The author's ``kcdmm.json``. A broken file is reported in the result, never raised."""
+    path = folder / AUTHOR_FILE_NAME if folder is not None else None
+    if path is None or not path.is_file():
+        return None
+    try:
+        if path.stat().st_size > MAX_FILE_BYTES:
+            info = AuthorInfo(problems=(f"larger than {MAX_FILE_BYTES // 1024} KB",))
+        else:
+            info = parse_author_info(read_text(path))
+    except (OSError, UnicodeDecodeError) as exc:
+        info = AuthorInfo(problems=(f"not readable: {exc}",))
+    if info.problems:
+        log.warning("%s: %s", path, "; ".join(info.problems))
+    return info
+
+
+def apply_author_info(mod: Mod) -> None:
+    """(Re)load the hints; the Nexus id only fills a gap and never replaces the user's number."""
+    mod.author_info = read_author_info(mod.path)
+    if mod.mod_number <= 0 and mod.author_info is not None and mod.author_info.nexus_id:
+        mod.mod_number = mod.author_info.nexus_id
+
+
 def workshop_mod_id(info: ManifestInfo, workshop_id: str, renaming: bool) -> str:
     if info.has_explicit_mod_id:
         return info.mod_id
@@ -154,6 +184,8 @@ class ModLibrary:
             mod.game = install.game
         ordered = apply_order_entries(list(by_id.values()), entries)
         self._map_metadata(ordered, mods_dir)
+        for mod in ordered:
+            apply_author_info(mod)
         from kcd_mod_manager.infrastructure.game_detection import resolve_game_version
 
         game_version = resolve_game_version(

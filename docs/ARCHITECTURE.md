@@ -19,6 +19,7 @@ future CLI) can use the same wiring.
 | --- | --- |
 | `domain/models.py` | `Mod`, `ModProfile`, `ModCategory`, `UserModData`, `GameInstall`, `GameType` … |
 | `domain/mod_order.py` | `mod_order.txt` parse/serialize, renumbering, scoped moves |
+| `domain/author_info.py`, `domain/mod_checks.py` | the author file `kcdmm.json` (untrusted hints) and the checks / order suggestion built on it |
 | `domain/manifest.py` | `mod.manifest` parse/generate/update (comments and BOM preserved) |
 | `domain/versioning.py` | .NET `System.Version`-compatible comparison, game-version compatibility |
 | `domain/library_view.py` | search, category filter, sort modes |

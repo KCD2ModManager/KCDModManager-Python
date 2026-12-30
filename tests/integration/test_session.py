@@ -315,3 +315,40 @@ def test_kcd2_install_writes_modid(session: ManagerSession, tmp_path: Path) -> N
     session.reload()
     assert session.install_archive(archive, -1).status is InstallStatus.INSTALLED
     assert order_lines(session) == ["# sword_id"]
+
+
+def author_file(session: ManagerSession, mod_id: str, **data: object) -> None:
+    (session.mods_dir / mod_id / "kcdmm.json").write_text(json.dumps({"schema": 1, **data}), encoding="utf-8")
+
+
+def test_author_order_is_only_staged(loaded: ManagerSession) -> None:
+    author_file(loaded, "alpha", load_after=["beta"], nexus_id=77)
+    loaded.reload()
+    assert [i.kind for i in loaded.mod_issues()] == ["order"]
+    assert next(m for m in loaded.mods if m.id == "alpha").mod_number == 77
+    assert loaded.fix_author_order() and loaded.order_dirty
+    assert order_lines(loaded) == ["alpha", "beta", "# gamma"]
+    assert loaded.mod_issues() == [] and not loaded.fix_author_order()
+    loaded.apply_pending_order()
+    assert order_lines(loaded) == ["beta", "alpha", "# gamma"]
+
+
+def test_hidden_issue_stays_hidden_and_broken_file_is_harmless(loaded: ManagerSession) -> None:
+    author_file(loaded, "alpha", requires=["nope"])
+    (loaded.mods_dir / "beta" / "kcdmm.json").write_bytes(b"\xff\xfe broken")
+    loaded.reload()
+    assert {m.id for m in loaded.mods} == {"alpha", "beta", "gamma"}
+    beta = next(m for m in loaded.mods if m.id == "beta")
+    assert beta.author_info is not None and beta.author_info.problems
+    (issue,) = loaded.mod_issues()
+    loaded.hide_issue(issue)
+    loaded.reload()
+    assert loaded.mod_issues() == []
+
+
+def test_user_nexus_number_wins_over_the_author(loaded: ManagerSession) -> None:
+    alpha = next(m for m in loaded.mods if m.id == "alpha")
+    loaded.set_mod_number(alpha, 5)
+    author_file(loaded, "alpha", nexus_id=77)
+    loaded.reload()
+    assert next(m for m in loaded.mods if m.id == "alpha").mod_number == 5

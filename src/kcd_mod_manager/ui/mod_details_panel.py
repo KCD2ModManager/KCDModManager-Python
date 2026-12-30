@@ -32,12 +32,20 @@ class ModDetailsPanel(QFrame):
         self.meta = label("", "secondary", wrap=True)
         self.update_hint = label("", "secondary", wrap=True)
         self.note = label("", "hint", wrap=True)
+        self.issues = label("", "secondary", wrap=True)
+        self.issues.setTextFormat(Qt.TextFormat.PlainText)
+        self.author = label("", "hint", wrap=True)
+        self.author.setTextFormat(Qt.TextFormat.PlainText)
+        self.author_texts: Callable[[Mod], tuple[str, str]] = lambda _mod: ("", "")
+        """Returns ``(problems, author summary)`` for a mod."""
         self.path = label("", "hint", wrap=True)
         self.path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.name)
         layout.addWidget(self.meta)
         layout.addWidget(self.update_hint)
+        layout.addWidget(self.issues)
         layout.addWidget(self.note)
+        layout.addWidget(self.author)
         layout.addWidget(self.path)
         layout.addSpacing(6)
         self.update_button = secondary_button(tr("ContextMenuUpdateNow"), "update")
@@ -69,6 +77,11 @@ class ModDetailsPanel(QFrame):
 
     def set_mod(self, mod: Mod | None) -> None:
         self._mod = mod
+        issues, author = self.author_texts(mod) if mod is not None else ("", "")
+        self.issues.setText(issues)
+        self.issues.setVisible(bool(issues))
+        self.author.setText(author)
+        self.author.setVisible(bool(author))
         if mod is None:
             self.name.setText(tr("ModDetailsEmpty"))
             self.meta.setText("")
