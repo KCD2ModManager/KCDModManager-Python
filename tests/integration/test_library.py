@@ -24,8 +24,8 @@ def renaming_on() -> AppSettings:
     return AppSettings(enable_file_renaming=True)
 
 
-def install_for(root: Path):
-    return make_install(GameType.KCD2, root, root / "Bin" / "Win64MasterMasterSteamPGO" / "KingdomCome.exe")
+def install_for(root: Path, game: GameType = GameType.KCD2):
+    return make_install(game, root, root / "Bin" / "Win64MasterMasterSteamPGO" / "KingdomCome.exe")
 
 
 def test_install_archive_preserves_nested_structure(
@@ -309,7 +309,7 @@ def test_renaming_keeps_underscore_folders_listed_in_the_order_file(
     (mods_dir / "mod_order.txt").write_text("Better_Lockpicking\n", encoding="utf-8")
 
     for _ in range(2):  # stable across reloads
-        mods = library.load_mods(install_for(game_root), renaming_on())
+        mods = library.load_mods(install_for(game_root, GameType.KCD1), renaming_on())
         assert [m.path.name for m in mods if m.path] == ["Better_Lockpicking"]
         assert not mods[0].missing_from_order and mods[0].number == 1
     assert folder.is_dir() and not (mods_dir / "Better Lockpicking").exists()
@@ -322,6 +322,6 @@ def test_renaming_repairs_folders_renamed_to_ids_with_spaces(library: ModLibrary
     write_pak(folder / "data" / "a.pak", {"a.xml": b"x"})
     (mods_dir / "mod_order.txt").write_text("Better_Lockpicking\n", encoding="utf-8")
 
-    mods = library.load_mods(install_for(game_root), renaming_on())
+    mods = library.load_mods(install_for(game_root, GameType.KCD1), renaming_on())
     assert mods[0].path == mods_dir / "Better_Lockpicking"
     assert not mods[0].missing_from_order

@@ -11,6 +11,8 @@ headings, links or formatting, matching the existing changelog on the mod pages.
 
 - Hint pop-ups (Steam/Epic launch arguments, tip of the day, mod order moved aside, insecure login storage) have a "Don't show this again" box; Settings → General can show them again
 - KCD1: mods whose folder uses "_" (e.g. Better_Lockpicking) are no longer renamed to a name with spaces when file renaming is on, so they stay in mod_order.txt
+- KCD2: mod_order.txt now lists mods by the name the game looks up (manifest modid, or the lowercase folder name if the modid is invalid), so mods whose folder name differs or has capital letters load again
+- KCD2: mods listed in mod_order.txt under a name the game cannot find are marked Unsaved; press Apply once to fix the file
 
 ## [5.8.1]
 

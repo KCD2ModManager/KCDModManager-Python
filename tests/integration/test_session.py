@@ -12,7 +12,7 @@ from kcd_mod_manager.domain.highlight import preset
 from kcd_mod_manager.domain.models import GameType
 from kcd_mod_manager.infrastructure.conflict_scanner import ScanCancelled
 from kcd_mod_manager.infrastructure.repositories import ModVersionsRepository
-from tests.conftest import make_mod, make_zip, manifest_xml
+from tests.conftest import make_mod, make_zip, manifest_xml, write_manifest
 
 
 def order_lines(session: ManagerSession) -> list[str]:
@@ -289,3 +289,29 @@ def test_export_import_profile_zip(loaded: ManagerSession, tmp_path: Path) -> No
     imported = loaded.import_profile(archive, "FromZip")
     assert imported.profile_name == "FromZip"
     assert any(p.profile_name == "FromZip" for p in loaded.profiles)
+
+
+def test_kcd2_order_file_with_folder_names_is_fixed_by_apply(session: ManagerSession) -> None:
+    write_manifest(session.mods_dir / "Better_Sword", "Better Sword", "1.0", "better_sword_mod")
+    write_manifest(session.mods_dir / "GuildSword", "Guild Sword", "1.0", "GuildSword")
+    (session.mods_dir / "mod_order.txt").write_text("GuildSword\nBetter_Sword\n", encoding="utf-8")
+    session.reload()
+    session.load_profiles()
+    session.apply_profile("Default", write_game_order=False)
+
+    assert session.order_dirty
+    assert order_lines(session) == ["GuildSword", "Better_Sword"]  # never rewritten silently
+    session.apply_pending_order()
+    assert order_lines(session) == ["guildsword", "better_sword_mod"]
+
+    session.reload()
+    assert session.stage_unlisted_mods() == 0
+
+
+def test_kcd2_install_writes_modid(session: ManagerSession, tmp_path: Path) -> None:
+    archive = make_zip(
+        tmp_path / "x.zip", {"Sword_Folder/mod.manifest": manifest_xml("Sword", "1.0", "sword_id")}
+    )
+    session.reload()
+    assert session.install_archive(archive, -1).status is InstallStatus.INSTALLED
+    assert order_lines(session) == ["# sword_id"]

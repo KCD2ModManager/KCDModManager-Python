@@ -1,17 +1,20 @@
 """The ``mod_order.txt`` format and load-order manipulation.
 
 Format (shared with the game and the original manager): one entry per line in load order.
-Enabled mods are written as the **mod folder name**, disabled ones as ``# folder``. Blank lines
-are ignored. Older files that listed ``<modid>`` instead of the folder name are still accepted
-when applying an order.
+Enabled mods are written as ``key``, disabled ones as ``# key``; see ``order_key`` for the key each
+game expects. Blank lines are ignored. Files using another known name of a mod (folder, id,
+Workshop id) are still accepted when applying an order.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from kcd_mod_manager.domain.models import Mod
+from kcd_mod_manager.domain.models import GameType, Mod
+
+_KCD2_VALID_MOD_ID = re.compile(r"[a-z_]+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,10 +26,16 @@ class OrderEntry:
 def order_key(mod: Mod) -> str:
     """Identity written to ``mod_order.txt``.
 
-    Local mods use the Mods/ folder name (what the game resolves under ``mods/``).
-    Workshop mods must use the manifest ``modid`` — Steam folder numbers are not
-    found by the game when ``mod_order.txt`` is present (see kcd.log ``not found``).
+    The games resolve entries differently (verified in game, see ``[Mod]`` lines in kcd.log):
+
+    * KCD1 opens ``mods/<entry>``, so local mods need the folder name.
+    * KCD2 compares (case-sensitively) with the manifest ``modid``. Ids with anything but
+      lowercase letters and underscores are rejected; the lowercased folder name counts instead.
     """
+    if mod.game is GameType.KCD2:
+        if _KCD2_VALID_MOD_ID.fullmatch(mod.manifest_mod_id):
+            return mod.manifest_mod_id
+        return mod.path.name.lower() if mod.path is not None else mod.id
     if mod.is_workshop_mod:
         return mod.id
     if mod.path is not None:
@@ -60,7 +69,10 @@ def renumber(mods: Sequence[Mod]) -> None:
 
 
 def _match_entry(mods: Sequence[Mod], key: str, seen: set[int]) -> Mod | None:
-    """Resolve an order-file key: folder name, then ``Mod.id``, then workshop id."""
+    """Resolve an order-file key: the game's own key, folder name, ``Mod.id``, then workshop id."""
+    for mod in mods:
+        if id(mod) not in seen and order_key(mod) == key:
+            return mod
     for mod in mods:
         if id(mod) in seen:
             continue
@@ -90,6 +102,9 @@ def apply_order_entries(mods: list[Mod], entries: Sequence[OrderEntry]) -> list[
 
     Listed mods come first (numbered from 1) in file order; unlisted mods keep their relative order,
     are appended with ``number = 0`` and enabled - matching the original loader.
+
+    Enabled KCD2 mods listed under a name the game does not resolve keep their position but count
+    as missing from the file, so Apply is offered and writes the working name.
     """
     ordered: list[Mod] = []
     seen: set[int] = set()
@@ -99,7 +114,9 @@ def apply_order_entries(mods: list[Mod], entries: Sequence[OrderEntry]) -> list[
             continue
         mod.number = index
         mod.is_enabled = entry.enabled
-        mod.missing_from_order = False
+        mod.missing_from_order = (
+            mod.game is GameType.KCD2 and entry.enabled and entry.mod_id != order_key(mod)
+        )
         ordered.append(mod)
         seen.add(id(mod))
     for mod in mods:

@@ -67,6 +67,9 @@ class Mod:
     game_version: str | None = None
     missing_from_order: bool = False
     """True when the mod is on disk but not yet listed in the active order file (Apply pending)."""
+    game: GameType | None = None
+    manifest_mod_id: str = ""
+    """``<modid>`` exactly as the manifest has it (empty if absent); decides the KCD2 order entry."""
 
     @property
     def has_category(self) -> bool:
@@ -124,6 +127,8 @@ class ManifestInfo:
     author: str = ""
     game_version: str | None = None
     has_explicit_mod_id: bool = True
+    manifest_mod_id: str = ""
+    """Unstripped ``<modid>`` text: the game rejects ids with surrounding whitespace."""
 
 
 class LaunchStore(StrEnum):

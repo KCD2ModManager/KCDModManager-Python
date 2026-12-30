@@ -150,6 +150,8 @@ class ModLibrary:
                 known.add(mod.id.casefold())
                 by_id[mod.id] = mod
 
+        for mod in by_id.values():
+            mod.game = install.game
         ordered = apply_order_entries(list(by_id.values()), entries)
         self._map_metadata(ordered, mods_dir)
         from kcd_mod_manager.infrastructure.game_detection import resolve_game_version
@@ -194,6 +196,7 @@ class ModLibrary:
             path=path,
             is_enabled=True,
             game_version=info.game_version,
+            manifest_mod_id=info.manifest_mod_id,
         )
 
     @staticmethod
@@ -227,6 +230,7 @@ class ModLibrary:
             is_workshop_mod=True,
             workshop_id=directory.name,
             game_version=info.game_version,
+            manifest_mod_id=info.manifest_mod_id,
         )
 
     def _load_workshop_mods(self, install: GameInstall, renaming: bool) -> list[Mod]:
@@ -333,6 +337,7 @@ class ModLibrary:
                 is_enabled=False,
                 mod_number=mod_number,
                 game_version=info.game_version,
+                manifest_mod_id=info.manifest_mod_id,
             )
             log.info("Installed %s %s from %s", info.name, info.version, archive.name)
             return InstallResult(InstallStatus.INSTALLED, mod)
@@ -361,9 +366,9 @@ class ModLibrary:
             )
             if info is None:
                 return InstallResult(InstallStatus.INVALID_MANIFEST)
-            mod_id = info.mod_id
+            mod_id, manifest_mod_id = info.mod_id, info.manifest_mod_id
             if workshop and not info.has_explicit_mod_id:
-                mod_id = workshop_mod_id(info, folder.name, renaming)
+                mod_id = manifest_mod_id = workshop_mod_id(info, folder.name, renaming)
                 mf.ensure_manifest_mod_id(manifest, mod_id)
 
             if workshop:
@@ -388,6 +393,7 @@ class ModLibrary:
                 is_workshop_mod=workshop,
                 workshop_id=folder.name if workshop else "",
                 game_version=info.game_version,
+                manifest_mod_id=manifest_mod_id,
             )
             if workshop:
                 ModSidecar(target).mark_workshop()

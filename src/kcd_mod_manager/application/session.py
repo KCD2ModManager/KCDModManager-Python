@@ -532,12 +532,14 @@ class ManagerSession:
         if result.status is not InstallStatus.INSTALLED or result.mod is None:
             return result
         mod = result.mod
+        mod.game = self.game
         self.mods = [
             m for m in self.mods if m.id != mod.id or not same_path(m.path or Path(), mod.path or Path())
         ]
         existing = next((m for m in self.mods if m.id == mod.id), None)
         if existing is not None:
             existing.name, existing.version, existing.path = mod.name, mod.version, mod.path
+            existing.manifest_mod_id = mod.manifest_mod_id
             existing.mod_number = mod.mod_number if mod.mod_number > 0 else existing.mod_number
             mod = existing
         else:
@@ -600,6 +602,7 @@ class ManagerSession:
             fields["modid"] = mod.id
         if manifest is None or not mf.update_manifest_fields(manifest, fields):
             raise SessionError("Failed to update the mod manifest. The changes were not applied.")
+        mod.manifest_mod_id = fields.get("modid", mod.manifest_mod_id)
         mod.name = new_name
         self.user_data.update_entry(mod.id, lambda e: setattr(e, "custom_name", new_name))
 
@@ -626,6 +629,7 @@ class ManagerSession:
             except OSError as exc:
                 raise SessionError(f"Failed to rename the mod folder: {exc}") from exc
         mod.id, mod.path, mod.name = new_id, new_path, new_name.strip()
+        mod.manifest_mod_id = new_id
         self._rename_references(old_id, new_id)
         self.save_mod_order()
         return new_id
@@ -835,6 +839,7 @@ class ManagerSession:
             mod.name = info.name
         mod.has_update, mod.latest_version, mod.is_compatible = False, "", True
         mod.game_version = info.game_version
+        mod.manifest_mod_id = info.manifest_mod_id
 
         def apply(entries: dict[str, ModVersionInfo]) -> None:
             entry = entries.get(mod.id) or ModVersionInfo(mod_number=mod.mod_number)

@@ -85,7 +85,9 @@ def parse_manifest(text: str, *, renaming_enabled: bool, allow_write_mod_id: boo
     if not name or not version:
         raise ManifestError("manifest requires <name> and <version>")
 
-    explicit_id = _value(info.find("modid"))
+    id_element = info.find("modid")
+    explicit_id = _value(id_element)
+    manifest_mod_id = "".join(id_element.itertext()) if id_element is not None else ""
     rewritten: str | None = None
     if explicit_id:
         mod_id = explicit_id
@@ -93,6 +95,7 @@ def parse_manifest(text: str, *, renaming_enabled: bool, allow_write_mod_id: boo
         mod_id = generate_mod_id(name, renaming_enabled)
         if allow_write_mod_id:
             _set_child(info, "modid", mod_id)
+            manifest_mod_id = mod_id
             rewritten = _serialize(root)
 
     return ParsedManifest(
@@ -104,6 +107,7 @@ def parse_manifest(text: str, *, renaming_enabled: bool, allow_write_mod_id: boo
             author=_value(info.find("author")) or "",
             game_version=_value(info.find("gameVersion")) or None,
             has_explicit_mod_id=bool(explicit_id),
+            manifest_mod_id=manifest_mod_id,
         ),
         rewritten_text=rewritten,
     )

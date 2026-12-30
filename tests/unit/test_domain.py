@@ -19,11 +19,12 @@ from kcd_mod_manager.domain.mod_order import (
     OrderEntry,
     apply_order_entries,
     move_in_scope,
+    order_key,
     parse_mod_order,
     renumber,
     serialize_mod_order,
 )
-from kcd_mod_manager.domain.models import Mod, ModCategory, ModProfile
+from kcd_mod_manager.domain.models import GameType, Mod, ModCategory, ModProfile
 from kcd_mod_manager.domain.naming import (
     extract_mod_number,
     generate_mod_id,
@@ -138,6 +139,33 @@ class TestModOrder:
             workshop_id="3141592",
         )
         assert serialize_mod_order([workshop]) == ["cool_workshop_mod"]
+
+    @pytest.mark.parametrize(
+        ("folder", "manifest_id", "expected"),
+        [  # results of real KCD2 1.5 launches (kcd.log)
+            ("Better_Sword", "better_sword_mod", "better_sword_mod"),
+            ("mod.v1.2", "valid_id", "valid_id"),
+            ("HenrysGuildSwordRe", "HenrysGuildSwordRe", "henrysguildswordre"),
+            ("Zt_Space", "Zt Space", "zt_space"),
+            ("morexp1dot5", "morexp1dot5", "morexp1dot5"),
+            ("NoId", "", "noid"),
+            ("padded", " padded_id ", "padded"),
+        ],
+    )
+    def test_kcd2_order_key(self, tmp_path: Path, folder: str, manifest_id: str, expected: str) -> None:
+        mod = Mod(id="x", name="X", path=tmp_path / folder, game=GameType.KCD2, manifest_mod_id=manifest_id)
+        assert order_key(mod) == expected
+        mod.game = GameType.KCD1
+        assert order_key(mod) == folder
+
+    def test_kcd2_wrong_name_keeps_position_but_needs_apply(self, tmp_path: Path) -> None:
+        a = Mod(id="a_id", name="A", path=tmp_path / "A_Folder", game=GameType.KCD2, manifest_mod_id="a_id")
+        b = Mod(id="b_id", name="B", path=tmp_path / "B_Folder", game=GameType.KCD2, manifest_mod_id="b_id")
+        ordered = apply_order_entries([a, b], [OrderEntry("B_Folder", True), OrderEntry("A_Folder", False)])
+        assert [(m.id, m.number, m.is_enabled) for m in ordered] == [("b_id", 1, True), ("a_id", 2, False)]
+        assert [m.missing_from_order for m in ordered] == [True, False]
+        again = apply_order_entries(ordered, parse_mod_order(serialize_mod_order(ordered)))
+        assert not any(m.missing_from_order for m in again)
 
     def test_apply_order_matches_folder_then_legacy_id(self, tmp_path: Path) -> None:
         folder_mod = Mod(id="legacy_id", name="A", path=tmp_path / "Actual_Folder", number=1)
