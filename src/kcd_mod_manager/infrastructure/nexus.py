@@ -8,8 +8,7 @@ Only the endpoints the original manager used are implemented:
 * ``POST /v1/games/{domain}/mods/{id}/endorse.json``
 * ``GET  /v1/user/endorsements.json`` (to avoid asking users who already endorsed the manager)
 
-Requests are authenticated with an OAuth 2.0 access token (``Authorization: Bearer``, see
-``nexus_oauth``); tokens are never logged.
+The API key is sent in the ``apikey`` header and is never logged.
 """
 
 from __future__ import annotations
@@ -38,7 +37,7 @@ class NexusError(Exception):
 
 
 class NexusAuthError(NexusError):
-    """Not logged in, or the login was rejected/revoked."""
+    """The API key is missing, invalid or revoked."""
 
 
 class NexusPremiumRequired(NexusError):
@@ -102,15 +101,11 @@ def _parse_download_uri(payload: Any) -> str | None:
 class NexusClient:
     def __init__(
         self,
-        access_token: Callable[[], str | None],
+        api_key_provider: Callable[[], str | None],
         transport: httpx.BaseTransport | None = None,
         base_url: str = API_BASE,
-        renew_access_token: Callable[[], str | None] | None = None,
     ) -> None:
-        """``access_token`` returns the current OAuth access token (``None`` when logged out);
-        ``renew_access_token`` is called once after a 401 to refresh it."""
-        self._access_token = access_token
-        self._renew_access_token = renew_access_token
+        self._api_key_provider = api_key_provider
         self._client = httpx.Client(
             base_url=base_url,
             timeout=DEFAULT_TIMEOUT,
@@ -127,29 +122,22 @@ class NexusClient:
     def close(self) -> None:
         self._client.close()
 
-    def _token(self, override: str | None = None) -> str:
-        token = override or self._access_token()
-        if not token:
-            raise NexusAuthError("Not logged in to Nexus Mods")
-        return token
+    def _key(self, override: str | None = None) -> str:
+        key = override or self._api_key_provider()
+        if not key:
+            raise NexusAuthError("Nexus API key not configured")
+        return key
 
-    def _send(self, method: str, path: str, token: str) -> httpx.Response:
+    def _request(self, method: str, path: str, *, api_key: str | None = None) -> Any:
         try:
-            return self._client.request(method, path, headers={"Authorization": f"Bearer {token}"})
+            response = self._client.request(method, path, headers={"apikey": self._key(api_key)})
         except httpx.HTTPError as exc:
             raise NexusError(f"Network error: {type(exc).__name__}") from exc
-
-    def _request(self, method: str, path: str, *, access_token: str | None = None) -> Any:
-        response = self._send(method, path, self._token(access_token))
-        if response.status_code == 401 and access_token is None and self._renew_access_token is not None:
-            renewed = self._renew_access_token()
-            if renewed:
-                response = self._send(method, path, renewed)
         remaining = response.headers.get("x-rl-hourly-remaining")
         if remaining is not None:
             log.debug("Nexus hourly requests remaining: %s", remaining)
         if response.status_code == 401:
-            raise NexusAuthError("Nexus rejected the login")
+            raise NexusAuthError("Nexus rejected the API key")
         if response.status_code == 403:
             raise NexusPremiumRequired("Nexus returned 403 (premium required or forbidden)")
         if response.status_code == 429:
@@ -161,8 +149,8 @@ class NexusClient:
         except ValueError:
             return None
 
-    def validate(self, access_token: str | None = None) -> NexusUser:
-        data = self._request("GET", "/users/validate.json", access_token=access_token)
+    def validate(self, api_key: str | None = None) -> NexusUser:
+        data = self._request("GET", "/users/validate.json", api_key=api_key)
         if not isinstance(data, dict):
             raise NexusError("Unexpected response from validate endpoint")
         return NexusUser(
@@ -211,7 +199,7 @@ class NexusClient:
         progress: Callable[[int, int | None], None] | None = None,
         target_dir: Path | None = None,
     ) -> Path:
-        """Stream a file to a temporary ``.zip`` path (CDN links are pre-signed; no token is sent)."""
+        """Stream a file to a temporary ``.zip`` path (CDN links are pre-signed; no API key is sent)."""
         directory = target_dir or Path(tempfile.gettempdir())
         suffix = Path(httpx.URL(url).path).suffix.lower() or ".zip"
         target = directory / f"mod_update_{mod_number}_{uuid.uuid4().hex}{suffix}"

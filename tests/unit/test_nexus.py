@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from pathlib import Path
 
 import httpx
@@ -21,7 +20,6 @@ from kcd_mod_manager.infrastructure.nexus import (
     NexusRateLimited,
     latest_file,
 )
-from kcd_mod_manager.infrastructure.nexus_oauth import NexusTokenStore, OAuthTokens
 from tests.conftest import make_mod
 
 FILES = {
@@ -48,8 +46,7 @@ def test_files_and_latest() -> None:
     client, seen = client_with(lambda r: httpx.Response(200, json=FILES))
     files = client.mod_files("kingdomcomedeliverance2", 187)
     assert seen[0].url.path == "/v1/games/kingdomcomedeliverance2/mods/187/files.json"
-    assert seen[0].headers["Authorization"] == "Bearer KEY123"
-    assert "apikey" not in seen[0].headers
+    assert seen[0].headers["apikey"] == "KEY123"
     newest = latest_file(files)
     assert newest is not None and newest.file_id == 2 and newest.effective_version == "1.2"
 
@@ -59,7 +56,7 @@ def test_validate() -> None:
     client, seen = client_with(lambda r: httpx.Response(200, json=payload))
     user = client.validate("OTHERKEY")
     assert (user.user_id, user.name, user.is_premium) == (7, "henry", True)
-    assert seen[0].headers["Authorization"] == "Bearer OTHERKEY"
+    assert seen[0].headers["apikey"] == "OTHERKEY"
 
 
 @pytest.mark.parametrize(
@@ -147,62 +144,29 @@ def test_session_update_checks_stop_on_rate_limit(session: ManagerSession) -> No
     assert summary.rate_limited and len(seen) == 1
 
 
-def _token_store(access: str = "ACCESS") -> tuple[NexusTokenStore, MemoryCredentialStore]:
-    creds = MemoryCredentialStore(OAuthTokens(access, "REFRESH", time.time() + 3600).to_json())
-    return NexusTokenStore(creds), creds
-
-
 def test_account_refresh_and_logout() -> None:
     settings = AppSettings()
     saved: list[bool] = []
-    tokens, creds = _token_store()
+    creds = MemoryCredentialStore("KEY")
     client = NexusClient(
-        tokens.access_token,
+        creds.get,
         transport=httpx.MockTransport(
             lambda r: httpx.Response(200, json={"user_id": 1, "name": "n", "email": "e", "is_premium": False})
         ),
     )
-    account = NexusAccount(settings, lambda: saved.append(True), tokens, client)
+    account = NexusAccount(settings, lambda: saved.append(True), creds, client)
     user = account.refresh()
     assert user is not None and settings.nexus_username == "n" and saved
     account.logout()
     assert creds.get() is None and settings.nexus_username == "" and not account.is_logged_in
 
 
-def test_account_refresh_revoked_login_logs_out() -> None:
+def test_account_refresh_revoked_key_logs_out() -> None:
     settings = AppSettings(nexus_username="old")
-    tokens, creds = _token_store()
-    client = NexusClient(tokens.access_token, transport=httpx.MockTransport(lambda r: httpx.Response(401)))
-    account = NexusAccount(settings, lambda: None, tokens, client)
+    creds = MemoryCredentialStore("KEY")
+    client = NexusClient(creds.get, transport=httpx.MockTransport(lambda r: httpx.Response(401)))
+    account = NexusAccount(settings, lambda: None, creds, client)
     assert account.refresh() is None
-    assert creds.get() is None and settings.nexus_username == ""
-
-
-def test_account_login_stores_tokens_only_after_validation() -> None:
-    settings = AppSettings()
-    tokens = NexusTokenStore(MemoryCredentialStore())
-    fresh = OAuthTokens("NEWACCESS", "NEWREFRESH", time.time() + 3600)
-    seen: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json={"user_id": 3, "name": "henry", "email": "", "is_premium": True})
-
-    client = NexusClient(tokens.access_token, transport=httpx.MockTransport(handler))
-    account = NexusAccount(settings, lambda: None, tokens, client, authorizer=lambda _open, _cancel: fresh)
-    user = account.login(lambda url: None, threading.Event())
-    assert user.name == "henry" and settings.nexus_is_premium
-    assert seen[0].headers["Authorization"] == "Bearer NEWACCESS"
-    assert tokens.load() == fresh
-
-
-def test_legacy_api_key_is_discarded() -> None:
-    settings = AppSettings(nexus_username="old")
-    creds = MemoryCredentialStore("LEGACYPERSONALAPIKEY")
-    tokens = NexusTokenStore(creds)
-    account = NexusAccount(settings, lambda: None, tokens, NexusClient(tokens.access_token))
-    assert not account.is_logged_in
-    account.discard_legacy_api_key()
     assert creds.get() is None and settings.nexus_username == ""
 
 
@@ -220,11 +184,8 @@ def test_settings_never_contain_token(tmp_path: Path) -> None:
     from kcd_mod_manager.bootstrap import build_context
     from kcd_mod_manager.infrastructure.app_paths import AppPaths
 
-    creds = MemoryCredentialStore(
-        OAuthTokens("SUPERSECRETKEY", "SUPERSECRETREFRESH", time.time() + 3600).to_json()
-    )
+    creds = MemoryCredentialStore("SUPERSECRETKEY")
     ctx = build_context(AppPaths(tmp_path / "data"), credentials=creds)
     ctx.session.save_settings()
-    text = (tmp_path / "data" / "settings.json").read_text()
-    assert "SUPERSECRETKEY" not in text and "SUPERSECRETREFRESH" not in text
+    assert "SUPERSECRETKEY" not in (tmp_path / "data" / "settings.json").read_text()
     assert json.loads((tmp_path / "data" / "settings.json").read_text())["schema_version"] == 1

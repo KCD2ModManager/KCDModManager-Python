@@ -16,12 +16,10 @@ from kcd_mod_manager.infrastructure.credentials import (
     CredentialStore,
     FileCredentialStore,
     KeyringCredentialStore,
-    remove_legacy_api_key,
 )
 from kcd_mod_manager.infrastructure.game_detection import GameDetector
 from kcd_mod_manager.infrastructure.legacy_import import import_legacy_settings
 from kcd_mod_manager.infrastructure.nexus import NexusClient
-from kcd_mod_manager.infrastructure.nexus_oauth import NexusTokenStore
 from kcd_mod_manager.infrastructure.order_files import OrderFileManager, RetryPrompt
 from kcd_mod_manager.infrastructure.profiles_store import ProfileStore
 from kcd_mod_manager.infrastructure.repositories import UserModDataRepository
@@ -48,7 +46,7 @@ class AppContext:
 
 
 def load_settings(
-    paths: AppPaths, system_language: str = "en"
+    paths: AppPaths, credentials: CredentialStore, system_language: str = "en"
 ) -> tuple[SettingsStore, AppSettings, bool, bool]:
     """Load settings; on first run import them (read-only) from the original WPF manager.
 
@@ -63,6 +61,11 @@ def load_settings(
         store.save(settings)
         return store, settings, True, False
     settings = legacy.settings
+    if legacy.nexus_token and not credentials.get():
+        try:
+            credentials.set(legacy.nexus_token)
+        except OSError as exc:
+            log.warning("Could not store imported Nexus key: %s", exc)
     store.save(settings)
     return store, settings, True, True
 
@@ -75,14 +78,11 @@ def build_context(
 ) -> AppContext:
     paths = paths or AppPaths.default()
     paths.ensure()
-    if credentials is None:
-        remove_legacy_api_key(paths.data_dir / "nexus_api_key")
-        credentials = KeyringCredentialStore(FileCredentialStore(paths.data_dir / "nexus_oauth_tokens.json"))
-    settings_store, settings, first_run, imported = load_settings(paths, system_language)
+    credentials = credentials or KeyringCredentialStore(FileCredentialStore(paths.data_dir / "nexus_api_key"))
+    settings_store, settings, first_run, imported = load_settings(paths, credentials, system_language)
 
     order_files = OrderFileManager(paths.safety_dir, retry_prompt)
-    tokens = NexusTokenStore(credentials)
-    nexus_client = NexusClient(tokens.access_token, renew_access_token=tokens.renew)
+    nexus_client = NexusClient(credentials.get)
     session = ManagerSession(
         paths=paths,
         settings_store=settings_store,
@@ -96,6 +96,5 @@ def build_context(
         detector=GameDetector(),
         nexus=nexus_client,
     )
-    account = NexusAccount(settings, session.save_settings, tokens, nexus_client)
-    account.discard_legacy_api_key()
+    account = NexusAccount(settings, session.save_settings, credentials, nexus_client)
     return AppContext(paths, settings, session, account, credentials, order_files, first_run, imported)
